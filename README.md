@@ -8,7 +8,7 @@ This version is the refresh after Demo Day feedback. The Demo Day version is kep
 
 ## What changed after Demo Day
 1. **Clearer home screen.** The diaper's state comes first, then who's on duty, then when you're next, with a day bar.
-2. **Diaper glow.** The diaper turns yellow with droplets for pee, light blue with bubbles for gas (which fades on its own), and navy with swirls for poop. Pee and gas never send an alert. The clean diaper stays white, even at night.
+2. **Diaper glow.** The diaper turns yellow with droplets for pee, light blue with bubbles for gas (which fades on its own), and navy with a small poop and stink lines for poop. The walkthrough teaches what each device light color means. Pee and gas never send an alert. The clean diaper stays white, even at night.
 3. **Closest caregiver.** On the Team page, choose Closest (by Bluetooth) or On schedule. When two people are about as close, whoever is on duty gets the alert. People who are busy in their calendar are skipped. Nan is only alerted when she's on the schedule.
 4. **Full-screen alert.** The alert stays up until you tap "I'm on it" or "Can't right now". With no answer in 2 minutes, it passes to the next person in the backup order.
 5. **No Changed button.** Pressing the button on the device marks the change for everyone.
