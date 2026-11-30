@@ -538,19 +538,19 @@ function settingsView() {
 
 /* ---------- Walkthrough ---------- */
 const W = [
-  { part: 'Welcome', h: `Meet ${APP}`, b: '[One-line promise: the right person knows when Henry needs a change, and nobody else wakes up.]', r: 'Hero: device on a diaper, phone beside it', cta: 'Start the walkthrough', first: true },
+  { part: 'Welcome', h: `Meet ${APP}`, b: '[One-line promise: the right person knows when your baby needs a change, and nobody else wakes up.]', r: 'Hero: device on a diaper, phone beside it', cta: 'Start the walkthrough', first: true },
   { part: "What's in the box", h: 'Your pack', b: '3 sensor tops (one is always charging) and 10 soft inner plates, plus the punch.', r: 'Flat lay: 3 tops, 10 plates, punch, charger' },
-  { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on Henry.' },
+  { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on your baby.' },
   { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, r: 'Phone with the Bluetooth toggle', cta: 'Turn on' },
   { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', r: 'Close-up: thumb holding the button, light blinking blue', search: true },
-  { part: 'Sync', h: 'Connected', b: "This device is now Henry's.", r: 'Device with a steady light and a check mark', connected: true },
+  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby.", r: 'Device with a steady light and a check mark', connected: true },
   { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
-  { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces Henry.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
+  { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces your baby.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
   { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
-  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. Green means it's reading and Henry is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good', lights: true },
-  { coach: '#heroBox', h: "Henry's diaper", b: 'This is Henry\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
+  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. Green means it's reading and your baby is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good', lights: true },
+  { coach: '#heroBox', h: "Your baby's diaper", b: 'This is your baby\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
   { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
-  { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When Henry needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
+  { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When your baby needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
   { part: 'Done', h: "You're all set", b: '[Short closing line.] You can replay this walkthrough any time in Settings.', r: 'Family moment: everyone asleep, one phone glowing', cta: 'Go to Home', last: true },
 ];
 let wi = -1, searchTimer = null, saved = null;
@@ -590,10 +590,10 @@ function drawWalk() {
     ${s.lights ? lightLegend() : ''}
     ${s.tip ? `<div class="tipb"><b>Tip</b> ${esc(s.tip)}</div>` : ''}
     ${s.search ? `<div class="srch" id="srch"><span class="spin"></span>Looking for the device...</div>` : ''}
-    ${s.connected ? `<div class="glass" style="background:#fff;margin:0"><div class="between"><b>Henry's device</b><span style="color:#2F7A3E;font-weight:900">✓ ${S.battery}%</span></div></div>` : ''}
+    ${s.connected ? `<div class="glass" style="background:#fff;margin:0"><div class="between"><b>Your baby's device</b><span style="color:#2F7A3E;font-weight:900">✓ ${S.battery}%</span></div></div>` : ''}
     <div class="wfoot">${s.first ? '' : '<button class="back" data-w="back">Back</button>'}<button class="btn primary" data-w="next" ${s.search ? 'disabled style="opacity:.5"' : ''}>${s.search ? 'Searching...' : esc(s.cta || 'Next')}</button></div>`;
   if (s.search) searchTimer = setTimeout(() => {
-    const sr = $('#srch'); if (sr) sr.innerHTML = '<span style="color:#2F7A3E;font-weight:900">✓</span> Found Henry\'s device';
+    const sr = $('#srch'); if (sr) sr.innerHTML = '<span style="color:#2F7A3E;font-weight:900">✓</span> Found your baby\'s device';
     const b = $('[data-w="next"]', el); if (b) { b.disabled = false; b.style.opacity = 1; b.textContent = 'I see it blinking'; }
   }, 2200);
 }
