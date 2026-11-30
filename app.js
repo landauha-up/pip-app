@@ -491,10 +491,11 @@ function editShift(b, d, startMin) {
 
 /* ---------- Team ---------- */
 function teamView() {
+  const duty = onDutyAt();
   const rows = S.order.map((p, i) => {
     const dk = S.dist[p];
     return `<div class="lrow"><span class="tiny" style="width:12px;font-size:14px">${i + 1}</span><span class="av" style="background:${PEOPLE[p].hex}">${PEOPLE[p].name[0]}</span>
-      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
+      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}${p === duty ? ' <span class="dutytag">On duty</span>' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
       <button class="dist ${dk === 'away' ? 'away' : ''}" data-act="dist" data-p="${p}" aria-label="Distance for ${PEOPLE[p].name}"><i></i>${DIST[dk].label}</button>
       <div style="display:flex;flex-direction:column;gap:4px"><button class="mini" data-act="up" data-p="${p}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button class="mini" data-act="down" data-p="${p}" ${i === S.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button></div></div>`;
   }).join('');
@@ -506,7 +507,7 @@ function teamView() {
     <div class="small" style="margin-top:6px"><b style="color:var(--ink)">Right now:</b> ${t.to ? (t.to === S.me ? 'you' : PEOPLE[t.to].name) : 'everyone'}. ${esc(t.why)}</div></div>
   <div class="glass"><div class="tiny">Backup order</div>${rows}
     <div class="small" style="margin-top:6px">If nobody answers within 2 minutes, it goes down the list. Nan is only alerted when she's on the schedule. Tap a distance to pretend someone moved.</div></div>
-  <div class="glass"><div class="row"><svg width="34" height="28" viewBox="0 0 200 165"><path d="${SHAPE}" fill="#fff" stroke="currentColor" stroke-width="10"/></svg>
+  <div class="glass"><div class="row"><span class="devic">${ledIcon(S.connected ? '#4CC25E' : '#C9CCD8')}</span>
     <div class="grow"><div class="who" style="font-size:15px">Henry's device</div><div class="meta">${S.connected ? `Connected · ${S.battery}% battery` : 'Not connected'}</div></div></div></div>`;
 }
 
