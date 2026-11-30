@@ -182,3 +182,22 @@ h1{font-size:28px}
 .tipcard b{font-size:15px}
 .tipcard .btn{min-height:34px;padding:6px;font-size:14px;margin-top:8px;background:var(--sky);color:var(--navy)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.ledchip{display:inline-flex;align-items:center;gap:6px;margin:10px auto 0;padding:3px 12px 3px 4px;border-radius:99px;background:rgba(255,255,255,.7);border:1px solid rgba(14,0,74,.12);color:var(--navy);font-size:13px;font-weight:600}
+.ledchip b{font-weight:800}
+.night .ledchip,.alert.night .ledchip{background:rgba(255,255,255,.1);border-color:rgba(204,229,255,.25);color:#EEF1FB}
+.night .ledchip svg rect{fill:#F4F5FA}
+.alert .ledchip{align-self:center}
+.hero .ledchip svg,.ledchip svg{width:44px;height:30px;margin:0;display:block;filter:none}
+.alert.night .when,.alert.night .pass,.alert.night .hint{color:#C9D3F2}
+.alert.night .btn.primary{background:#CCE5FF;color:#0E004A}
+.alert.night .btn.outline{color:#fff;border-color:rgba(255,255,255,.75);background:transparent}
+.legendl{display:grid;gap:6px;background:#fff;border:1px solid #E3E1EC;border-radius:16px;padding:10px 12px}
+.legendl div{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--navy)}
+.legendl svg{flex:none;width:40px;height:27px}
+.wc.whrs{flex:none;width:24px}
+.whrs .wl span{position:absolute;right:2px;font-size:10px;color:var(--sub);transform:translateY(-1px);line-height:1}
+.wl .busy{left:28%;right:0;min-height:9px;border-width:1.5px}
+.night .blk.sug{opacity:.72;border-color:#CCE5FF}
+.dutytag{display:inline-block;vertical-align:2px;margin-left:4px;padding:1px 8px;border-radius:99px;background:var(--navy);color:#fff;font-size:11px;font-weight:800}
+.night .dutytag{background:#CCE5FF;color:#0E004A}
+.devic svg{display:block;width:44px;height:30px}

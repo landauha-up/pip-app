@@ -200,7 +200,12 @@ const SHAPE = 'M22,30 Q22,18 34,18 H166 Q178,18 178,30 V62 Q178,82 158,90 Q132,1
 const PTS = [[100, 132], [78, 104], [122, 100], [55, 72], [145, 70], [100, 72], [78, 48], [122, 46]];
 const drop = (x, y) => `<g transform="translate(${x},${y}) scale(1.7)"><path d="M0,-8 C5,-1 6,3 0,6 C-6,3 -5,-1 0,-8 Z" fill="#E3A600"/><circle cx="-2" cy="1" r="1.5" fill="#fff" opacity=".9"/></g>`;
 const bub = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".45" stroke="#5C8FD6" stroke-width="2.6"/><circle cx="${x - r * .35}" cy="${y - r * .35}" r="${r * .25}" fill="#fff"/>`;
-const swirl = (x, y) => `<g transform="translate(${x},${y}) scale(1.7)"><path d="M-7,2 a7,6 0 1 1 7,6 a4,3.5 0 1 1 -3.5,-4 a1.6,1.6 0 1 1 1.6,1.4" fill="none" stroke="#CCE5FF" stroke-width="2" stroke-linecap="round"/></g>`;
+const POOP = `<g fill="rgba(204,229,255,.14)" stroke="#CCE5FF" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M-30,12 Q-34,-1 -18,-2 Q0,3 18,-2 Q34,-1 30,12 Q26,21 0,21 Q-26,21 -30,12 Z"/>
+  <path d="M-20,-1 Q-25,-13 -10,-14 Q1,-10 10,-14 Q25,-13 20,-1"/>
+  <path d="M-10,-14 Q-13,-26 0,-27 Q5,-28 6,-36 Q14,-28 10,-21 Q14,-18 10,-14"/></g>
+  <g fill="none" stroke="#CCE5FF" stroke-width="4" stroke-linecap="round"><path d="M-20,-34 q-4,-5 0,-10 q4,-5 0,-10"/><path d="M20,-36 q-4,-5 0,-10 q4,-5 0,-10"/><path d="M1,-44 q-3,-4 0,-8 q3,-4 0,-8"/></g>`;
+const swirl = (x, y) => `<g transform="translate(${x},${y}) scale(.5)" stroke-width="1">${POOP}</g>`;
 function motif(kind, top, x0, x1, n) {
   let out = '', i = 0;
   for (const [x, y] of PTS) {
@@ -211,13 +216,21 @@ function motif(kind, top, x0, x1, n) {
   }
   return out;
 }
+const LED = { clean: ['#4CC25E', 'green'], pee: ['#FFC21A', 'yellow'], gas: ['#7DB8F5', 'light blue'], poop: ['#E5383B', 'red'], off: [null, 'off'] };
+function ledIcon(c) {
+  return `<svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="#0E004A" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="#0E004A" stroke-width="1" opacity=".25"/><circle cx="22" cy="13" r="8" fill="${c}" opacity=".35"/><circle cx="22" cy="13" r="3.8" fill="${c}"/></svg>`;
+}
+function lightLegend() {
+  const rows = [['clean', 'Green', 'Clean, and reading'], ['pee', 'Yellow', 'Wet. No alert yet'], ['gas', 'Light blue', 'Just gas. It fades'], ['poop', 'Red', 'Needs a change'], [null, 'Blinking blue', 'Pairing']];
+  return `<div class="legendl">${rows.map(([k, c, t]) => `<div>${ledIcon(k ? LED[k][0] : '#3D6BFF')}<span><b>${c}</b> ${t}</span></div>`).join('')}</div>`;
+}
 function diaperSVG(kind, level, night) {
   const id = 'd' + uid(), line = night ? '#CCE5FF' : '#0E004A';
   const blob = (c, r, cy = 105, op = 1) => `<circle cx="100" cy="${cy}" r="${r}" fill="${c}" opacity="${op}" filter="url(#b${id})"/>`;
   let inner = '', style = '', dash = '';
   if (kind === 'pee') inner = blob('#FFE27A', 30 + level * 80) + motif('pee', 150 - level * 110, 40, 160, level < .5 ? 3 : 6);
   if (kind === 'gas') inner = blob('#9CC7F2', 70, 95, .9) + blob('#CCE5FF', 40, 80) + motif('gas', 60, 30, 170, 6);
-  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + motif('poop', 60, 30, 170, 6); style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
+  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + `<g transform="translate(100,104) scale(.72)" stroke-width="1">${POOP}</g>`; style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
   if (kind === 'off') dash = 'stroke-dasharray="8 8" opacity=".55"';
   return `<svg viewBox="0 0 200 165" style="${style}" aria-hidden="true"><defs><clipPath id="c${id}"><path d="${SHAPE}"/></clipPath>
     <filter id="b${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>
@@ -363,7 +376,8 @@ function weekGrid() {
       <div class="wl lane" data-date="${d}" data-pxh="${PXH_WEEK}" style="height:${24 * PXH_WEEK}px">${list.map(b => blockHTML(b, PXH_WEEK, true)).join('')}${busyOn(d).map(b => busyHTML(b, PXH_WEEK, true)).join('')}
       ${d === today() ? `<div class="nowline" style="left:0;top:${nowMin() / 60 * PXH_WEEK}px"></div>` : ''}</div></div>`;
   }).join('');
-  return `<div class="week">${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded days are suggestions: double-tap to confirm.</div>`;
+  const hrs = `<div class="wc whrs"><div class="wd">&nbsp;<b>&nbsp;</b></div><div class="wl" style="height:${24 * PXH_WEEK}px">${[0, 6, 12, 18].map(h => `<span style="top:${h * PXH_WEEK}px">${h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</span>`).join('')}</div></div>`;
+  return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded days are suggestions: double-tap to confirm.</div>`;
 }
 function afterSchedule(keep) {
   const tl = $('#tl');
@@ -477,10 +491,11 @@ function editShift(b, d, startMin) {
 
 /* ---------- Team ---------- */
 function teamView() {
+  const duty = onDutyAt();
   const rows = S.order.map((p, i) => {
     const dk = S.dist[p];
     return `<div class="lrow"><span class="tiny" style="width:12px;font-size:14px">${i + 1}</span><span class="av" style="background:${PEOPLE[p].hex}">${PEOPLE[p].name[0]}</span>
-      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
+      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}${p === duty ? ' <span class="dutytag">On duty</span>' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
       <button class="dist ${dk === 'away' ? 'away' : ''}" data-act="dist" data-p="${p}" aria-label="Distance for ${PEOPLE[p].name}"><i></i>${DIST[dk].label}</button>
       <div style="display:flex;flex-direction:column;gap:4px"><button class="mini" data-act="up" data-p="${p}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button class="mini" data-act="down" data-p="${p}" ${i === S.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button></div></div>`;
   }).join('');
@@ -492,7 +507,7 @@ function teamView() {
     <div class="small" style="margin-top:6px"><b style="color:var(--ink)">Right now:</b> ${t.to ? (t.to === S.me ? 'you' : PEOPLE[t.to].name) : 'everyone'}. ${esc(t.why)}</div></div>
   <div class="glass"><div class="tiny">Backup order</div>${rows}
     <div class="small" style="margin-top:6px">If nobody answers within 2 minutes, it goes down the list. Nan is only alerted when she's on the schedule. Tap a distance to pretend someone moved.</div></div>
-  <div class="glass"><div class="row"><svg width="34" height="28" viewBox="0 0 200 165"><path d="${SHAPE}" fill="#fff" stroke="currentColor" stroke-width="10"/></svg>
+  <div class="glass"><div class="row"><span class="devic">${ledIcon(S.connected ? '#4CC25E' : '#C9CCD8')}</span>
     <div class="grow"><div class="who" style="font-size:15px">Henry's device</div><div class="meta">${S.connected ? `Connected · ${S.battery}% battery` : 'Not connected'}</div></div></div></div>`;
 }
 
@@ -532,7 +547,7 @@ const W = [
   { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
   { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces Henry.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
   { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
-  { part: 'Put it on', h: 'Check the light', b: "Green means it's reading and Henry is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good' },
+  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. Green means it's reading and Henry is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good', lights: true },
   { coach: '#heroBox', h: "Henry's diaper", b: 'This is Henry\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
   { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
   { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When Henry needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
@@ -572,6 +587,7 @@ function drawWalk() {
     <div class="prog"><i style="width:${pct}%"></i></div><div class="stepn">Step ${wi + 1} of ${n}</div>
     <div class="ph"><svg width="34" height="34" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="#8A90B0" stroke-width="1.5"/><circle cx="9" cy="10" r="2" fill="#8A90B0"/><path d="M4 18 l6 -5 l4 3 l3 -2 l4 4" fill="none" stroke="#8A90B0" stroke-width="1.5"/></svg><b>RENDER</b><span>${esc(s.r)}</span></div>
     <div class="wh">${esc(s.h)}</div><div class="wb">${esc(s.b)}</div>
+    ${s.lights ? lightLegend() : ''}
     ${s.tip ? `<div class="tipb"><b>Tip</b> ${esc(s.tip)}</div>` : ''}
     ${s.search ? `<div class="srch" id="srch"><span class="spin"></span>Looking for the device...</div>` : ''}
     ${s.connected ? `<div class="glass" style="background:#fff;margin:0"><div class="between"><b>Henry's device</b><span style="color:#2F7A3E;font-weight:900">✓ ${S.battery}%</span></div></div>` : ''}
