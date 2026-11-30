@@ -188,3 +188,6 @@ h1{font-size:28px}
 .night .ledchip svg rect{fill:#F4F5FA}
 .alert .ledchip{align-self:center}
 .hero .ledchip svg,.ledchip svg{width:44px;height:30px;margin:0;display:block;filter:none}
+.alert.night .when,.alert.night .pass,.alert.night .hint{color:#C9D3F2}
+.alert.night .btn.primary{background:#CCE5FF;color:#0E004A}
+.alert.night .btn.outline{color:#fff;border-color:rgba(255,255,255,.75);background:transparent}
