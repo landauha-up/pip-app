@@ -1,23 +1,30 @@
-# Pip
+# [App name] (formerly Pip)
 
-Pip tells the on-duty caregiver when the baby's diaper needs a change.
+The app tells the right caregiver when the baby's diaper needs a change, and nobody else has to wake up. The new name is still being chosen, so the app shows `[App name]` for now (set in `app.js`, `const APP`).
 
-Demo prototype for IPD 5510 Digital Prototype Demo Day (Hannah Landau). Live at https://landauha-up.github.io/pip-app/
+Prototype for Hannah Landau's IPD 5510 New Parents project. Live at https://landauha-up.github.io/pip-app/
 
-**Backup screen recording (2 min):** https://landauha-up.github.io/pip-app/video/ (file: [`video/Pip_backup_recording.mp4`](video/Pip_backup_recording.mp4))
+This version is the refresh after Demo Day feedback. The Demo Day version is kept in [`demo-day-v1/`](demo-day-v1/index.html).
 
-## What works
-1. **Who's on duty.** Plan shifts by the day (a timeline where you tap to add and drag an edge to stretch) or by the week (a grid where you tap a box). Faded shifts are Pip's suggestions, based on who covered the same time on 2 or more recent days. Double-tap one to confirm it. "Not Mom" / "Not Dad" marks quick times when someone can't, for example a last-minute meeting.
-2. **Know right away.** When the Pip senses a soiled diaper, only the on-duty person gets the alert. They can tap Changed, Can't right now, or False alarm.
-3. **Handoff.** If they can't come or don't answer, the alert passes down the backup order. If nobody answers, it goes to everyone.
+## What changed after Demo Day
+1. **Clearer home screen.** The diaper's state comes first, then who's on duty, then when you're next, with a day bar.
+2. **Diaper glow.** The diaper turns yellow with droplets for pee, light blue with bubbles for gas (which fades on its own), and navy with swirls for poop. Pee and gas never send an alert. The clean diaper stays white, even at night.
+3. **Closest caregiver.** On the Team page, choose Closest (by Bluetooth) or On schedule. When two people are about as close, whoever is on duty gets the alert. People who are busy in their calendar are skipped. Nan is only alerted when she's on the schedule.
+4. **Full-screen alert.** The alert stays up until you tap "I'm on it" or "Can't right now". With no answer in 2 minutes, it passes to the next person in the backup order.
+5. **No Changed button.** Pressing the button on the device marks the change for everyone.
+6. **Schedule.** Faded shifts are suggestions from the last few weeks. Double-tap one to confirm the day. Drag a shift's edge, and the next shift's edge follows and snaps to 15 minutes. Calendar busy times replace the old "Not Mom / Not Dad" buttons.
+7. **Walkthrough.** A 14-step setup on first open: what's in the box, charging, pairing (press and hold), putting the device on a diaper, then a tour of the app. The pictures are placeholders until the final device renders are ready. Replay it from Settings.
+8. **Night mode** switches on after dark (8 PM to 6 AM), or set it in Settings.
 
-## Sample data and privacy
-Henry, Mom, Dad and Nan are a pretend family. No real baby, health or personal data is used. Everything is stored only in the visitor's own browser (localStorage). The Pip device is simulated with the **Simulate** button, which can do soiled diaper, brief gas, the Pip button, disconnect and low battery. To start over, go to Settings and choose Reset demo data.
+## Trying it out
+Henry, Mom, Dad and Nan are a pretend family. No real baby, health or personal data is used. Everything is stored only in the visitor's own browser (localStorage).
+
+The device is simulated in **Settings > Try it out**: pee a little, pee more, gas, poop (sends an alert), the other person answers or passes, press the device button, and disconnect. On the Team page, tap a person's distance (Nearby, In the house, Away) to pretend they moved. Settings > Reset sample data starts over.
 
 ## Physical device
-The working Arduino prototype of the Pip device (circuit guide and commented code) is in [`device/`](device/README.md).
+The working Arduino prototype of the device (circuit guide and commented code) is in [`device/`](device/README.md).
 
 ## Files
 Plain HTML, CSS and JavaScript, with no build step: `index.html`, `style.css`, `app.js`.
 
-AI use: built with Claude Code from Hannah's PRD and build spec.
+AI use: built with Claude Code from Hannah's PRD, brand guide and approved screens.
