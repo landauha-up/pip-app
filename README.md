@@ -8,11 +8,11 @@ This version is the refresh after Demo Day feedback. The Demo Day version is kep
 
 ## What changed after Demo Day
 1. **Clearer home screen.** The diaper's state comes first, then who's on duty, then when you're next, with a day bar.
-2. **Diaper glow.** The diaper turns yellow with droplets for pee, light blue with bubbles for gas (which fades on its own), and navy with swirls for poop. Pee and gas never send an alert. The clean diaper stays white, even at night.
+2. **Diaper glow.** The diaper turns yellow with droplets for pee, light blue with bubbles for gas (which fades on its own), and navy with a small poop and stink lines for poop. The walkthrough teaches what each device light color means. Pee and gas never send an alert. The clean diaper stays white, even at night.
 3. **Closest caregiver.** On the Team page, choose Closest (by Bluetooth) or On schedule. When two people are about as close, whoever is on duty gets the alert. People who are busy in their calendar are skipped. Nan is only alerted when she's on the schedule.
 4. **Full-screen alert.** The alert stays up until you tap "I'm on it" or "Can't right now". With no answer in 2 minutes, it passes to the next person in the backup order.
 5. **No Changed button.** Pressing the button on the device marks the change for everyone.
-6. **Schedule.** Faded shifts are suggestions from the last few weeks. Double-tap one to confirm the day. Drag a shift's edge, and the next shift's edge follows and snaps to 15 minutes. Calendar busy times replace the old "Not Mom / Not Dad" buttons.
+6. **Schedule.** Faded shifts are suggestions from the last few weeks. Double-tap one to confirm it, or double-tap and drag to confirm everything you highlight. Drag a shift's edge, and the next shift's edge follows and snaps to 15 minutes. Calendar busy times replace the old "Not Mom / Not Dad" buttons.
 7. **Walkthrough.** A 14-step setup on first open: what's in the box, charging, pairing (press and hold), putting the device on a diaper, then a tour of the app. The pictures are placeholders until the final device renders are ready. Replay it from Settings.
 8. **Night mode** switches on after dark (8 PM to 6 AM), or set it in Settings.
 
