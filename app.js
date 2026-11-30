@@ -111,13 +111,15 @@ const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 /* ---------- Schedule logic ---------- */
 const blocksOn = d => S.blocks.filter(b => b.date === d).sort((a, b) => a.start - b.start);
 function suggestionsFor(d) {
-  if (dayDiff(today(), d) <= 0 || blocksOn(d).length) return [];
+  if (dayDiff(today(), d) <= 0) return [];
   // same weekday in 2 of the last 3 weeks (looking back from today)
   let back = d; while (dayDiff(back, today()) < 0) back = addDays(back, -7);
-  const weeks = [back, addDays(back, -7), addDays(back, -14)].map(blocksOn);
+  const weeks = [back, addDays(back, -7), addDays(back, -14)].map(blocksOn), mine = blocksOn(d);
   return weeks[0].filter(b => weeks.slice(1).some(w => w.some(x => x.start === b.start && x.end === b.end && x.person === b.person)))
+    .filter(b => !mine.some(x => x.start < b.end && b.start < x.end)) // a confirmed shift replaces the guess it overlaps
     .map(b => ({ id: 'sug-' + d + '-' + b.start, date: d, start: b.start, end: b.end, person: b.person, sug: true }));
 }
+const planFor = d => [...blocksOn(d), ...suggestionsFor(d)].sort((a, b) => a.start - b.start);
 const busyOn = d => (S.cal.google || S.cal.apple) ? S.busy.filter(b => b.date === d) : [];
 function isBusy(p, d = today(), m = nowMin()) { return busyOn(d).find(b => b.person === p && b.start <= m && m < b.end); }
 function onDutyAt(d = today(), m = nowMin()) { const b = blocksOn(d).find(b => b.start <= m && m < b.end); return b ? b.person : null; }
@@ -125,7 +127,7 @@ function nextShiftFor(p) {
   const t = today(), m = nowMin();
   for (let i = 0; i < 8; i++) {
     const d = addDays(t, i);
-    const list = (blocksOn(d).length ? blocksOn(d) : suggestionsFor(d)).filter(b => b.person === p && (i > 0 || b.start > m));
+    const list = planFor(d).filter(b => b.person === p && (i > 0 || b.start > m));
     if (list.length) {
       // merge a run that continues past midnight into one label
       return { date: d, start: list[0].start, end: list[0].end };
@@ -269,7 +271,7 @@ function render() {
 
 /* ---------- Home ---------- */
 function dayBar(d = today(), withNow = true) {
-  const list = blocksOn(d).length ? blocksOn(d) : suggestionsFor(d);
+  const list = planFor(d);
   const pct = m => (m / 1440 * 100).toFixed(2) + '%';
   const segs = list.map(b => `<span style="left:${pct(b.start)};width:${pct(b.end - b.start)};background:${PEOPLE[b.person].hex}"></span>`).join('');
   const names = list.filter(b => b.end - b.start >= 150).map(b => `<span style="left:${pct((b.start + b.end) / 2)};transform:translateX(-50%)"><b>${PEOPLE[b.person].name}</b></span>`).join('');
@@ -342,7 +344,7 @@ function renderAlert() {
 function scheduleView() {
   const d = sched.date, wk = sched.view === 'week';
   const label = wk ? (() => { const m = mondayOf(d); return `${new Date(m + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })} to ${new Date(addDays(m, 6) + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })}`; })() : dayLabel(d, true);
-  const tip = S.tipSeen ? '' : `<div class="tipcard"><b>Faded shifts are guesses</b><br>We learn from the last few weeks. Double-tap one to make it real. Drag a shift's edge to change its time.<button class="btn" data-act="tipOk">Got it</button></div>`;
+  const tip = S.tipSeen ? '' : `<div class="tipcard"><b>Faded shifts are guesses</b><br>We learn from the last few weeks. Double-tap one to confirm it, or double-tap and drag to confirm several. Drag a shift's edge to change its time.<button class="btn" data-act="tipOk">Got it</button></div>`;
   return `<div class="top"><h1>Schedule</h1><button class="icon-btn" data-act="addShift" aria-label="Add a shift" style="font-size:26px">+</button></div>
   ${tip}
   <div class="dhead"><button class="arrow" data-act="prev" aria-label="Previous">‹</button><b>${label}</b><button class="arrow" data-act="next" aria-label="Next">›</button>
@@ -361,7 +363,7 @@ function busyHTML(b, pxh, compact) {
   return `<div class="busy" style="top:${top}px;height:${h}px" title="${esc(PEOPLE[b.person].name)} busy">${compact ? '' : `<b>${PEOPLE[b.person].name} busy</b>${esc(b.src)} · alerts go to the next person`}</div>`;
 }
 function dayGrid() {
-  const d = sched.date, list = blocksOn(d).length ? blocksOn(d) : suggestionsFor(d);
+  const d = sched.date, list = planFor(d);
   const hours = Array.from({ length: 13 }, (_, i) => i * 2).map(h => `<div class="hr" style="top:${h * PXH_DAY}px">${h === 24 ? '' : fmt(h * 60, true) + (h < 12 ? 'a' : 'p')}</div>`).join('');
   const now = d === today() ? `<div class="nowline" style="top:${nowMin() / 60 * PXH_DAY}px"></div>` : '';
   return `<div class="tl" id="tl"><div class="tl-inner" style="height:${24 * PXH_DAY}px">${hours}
@@ -370,14 +372,14 @@ function dayGrid() {
 function weekGrid() {
   const m = mondayOf(sched.date);
   const cols = Array.from({ length: 7 }, (_, i) => addDays(m, i)).map(d => {
-    const list = blocksOn(d).length ? blocksOn(d) : suggestionsFor(d);
+    const list = planFor(d);
     const nd = new Date(d + 'T12:00:00');
     return `<div class="wc"><button class="wd" data-act="openDay" data-date="${d}" style="width:100%">${nd.toLocaleDateString([], { weekday: 'narrow' })}<b class="${d === today() ? 'today' : ''}">${nd.getDate()}</b></button>
       <div class="wl lane" data-date="${d}" data-pxh="${PXH_WEEK}" style="height:${24 * PXH_WEEK}px">${list.map(b => blockHTML(b, PXH_WEEK, true)).join('')}${busyOn(d).map(b => busyHTML(b, PXH_WEEK, true)).join('')}
       ${d === today() ? `<div class="nowline" style="left:0;top:${nowMin() / 60 * PXH_WEEK}px"></div>` : ''}</div></div>`;
   }).join('');
   const hrs = `<div class="wc whrs"><div class="wd">&nbsp;<b>&nbsp;</b></div><div class="wl" style="height:${24 * PXH_WEEK}px">${[0, 6, 12, 18].map(h => `<span style="top:${h * PXH_WEEK}px">${h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</span>`).join('')}</div></div>`;
-  return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded days are suggestions: double-tap to confirm.</div>`;
+  return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded shifts are suggestions: double-tap one to confirm it, or double-tap and drag to confirm several.</div>`;
 }
 function afterSchedule(keep) {
   const tl = $('#tl');
@@ -387,39 +389,83 @@ function afterSchedule(keep) {
     lane.addEventListener('click', onLaneClick);
   });
 }
-/* tap / double-tap */
-let lastTap = { id: null, t: 0 }, tapTimer = null;
+/* tap, double-tap, and double-tap-and-drag */
+let lastDown = { t: 0, x: 0, y: 0 }, tapTimer = null, sel = null, selJustEnded = false;
+function later(fn) { clearTimeout(tapTimer); tapTimer = setTimeout(fn, 320); } // wait to see if a second tap is coming
 function onLaneClick(e) {
-  if (dragJustEnded) return;
+  if (dragJustEnded || selJustEnded) return;
   const lane = e.currentTarget, blk = e.target.closest('.blk'), d = lane.dataset.date, pxh = +lane.dataset.pxh;
   if (e.target.closest('.busy')) { const b = busyOn(d)[0]; toast(`From ${b ? b.src : 'your calendar'}. Alerts skip that person while they're busy.`); return; }
-  if (blk) {
-    const id = blk.dataset.id, now = Date.now();
-    if (blk.classList.contains('sug')) {
-      if (lastTap.id === id && now - lastTap.t < 400) { clearTimeout(tapTimer); confirmSuggestions(d, id); lastTap = { id: null, t: 0 }; return; }
-      lastTap = { id, t: now };
-      clearTimeout(tapTimer); tapTimer = setTimeout(() => toast('Suggested from past weeks. Double-tap to confirm.'), 420);
-      return;
-    }
-    if (pxh === PXH_WEEK) { sched.date = d; sched.view = 'day'; render(); return; }
-    editShift(S.blocks.find(b => b.id === id));
-    return;
-  }
-  if (pxh === PXH_WEEK) { sched.date = d; sched.view = 'day'; render(); return; }
+  if (blk && blk.classList.contains('sug')) return later(() => toast('Suggested from past weeks. Double-tap to confirm it, or double-tap and drag to confirm several.'));
+  if (pxh === PXH_WEEK) return later(() => { sched.date = d; sched.view = 'day'; render(); });
+  if (blk) { const b = S.blocks.find(x => x.id === blk.dataset.id); return later(() => editShift(b)); }
   const r = lane.getBoundingClientRect(), m = Math.floor((e.clientY - r.top) / pxh * 60 / 60) * 60;
-  editShift(null, d, Math.max(0, Math.min(1380, m)));
+  later(() => editShift(null, d, Math.max(0, Math.min(1380, m))));
 }
-function confirmSuggestions(d, id) {
-  const sugs = suggestionsFor(d), one = sugs.find(s => s.id === id);
-  // confirming one suggestion confirms that day's plan, so the day never has blank time
-  sugs.forEach(s => S.blocks.push({ id: uid(), date: d, start: s.start, end: s.end, person: s.person }));
+const laneMin = (lane, y) => { const r = lane.getBoundingClientRect(); return Math.max(0, Math.min(1440, Math.round((y - r.top) / +lane.dataset.pxh * 60 / SNAP) * SNAP)); };
+function laneAtX(x) { return $$('.lane').find(l => { const r = l.getBoundingClientRect(); return x >= r.left - 2 && x <= r.right + 2; }); }
+function clearSel() { $$('.selbox').forEach(x => x.parentNode.removeChild(x)); }
+function startSelect(e, lane) {
+  clearTimeout(tapTimer); e.preventDefault();
+  const blk = e.target.closest('.blk.sug');
+  sel = { lane, x0: e.clientX, y0: e.clientY, m0: laneMin(lane, e.clientY), m1: laneMin(lane, e.clientY), d0: lane.dataset.date, d1: lane.dataset.date, moved: false, blk: blk && blk.dataset.id };
+  lane.setPointerCapture(e.pointerId);
+  lane.addEventListener('pointermove', onSelMove);
+  lane.addEventListener('pointerup', onSelEnd, { once: true });
+  lane.addEventListener('pointercancel', onSelEnd, { once: true });
+}
+function selDates(x) {
+  const a = x.d0 < x.d1 ? x.d0 : x.d1, n = Math.abs(dayDiff(x.d0, x.d1));
+  return Array.from({ length: n + 1 }, (_, i) => addDays(a, i));
+}
+function drawSel() {
+  clearSel();
+  const lo = Math.min(sel.m0, sel.m1), hi = Math.max(sel.m0, sel.m1, lo + SNAP);
+  for (const d of selDates(sel)) {
+    const lane = $(`.lane[data-date="${d}"]`); if (!lane) continue;
+    const pxh = +lane.dataset.pxh, box = document.createElement('div');
+    box.className = 'selbox'; box.style.top = lo / 60 * pxh + 'px'; box.style.height = (hi - lo) / 60 * pxh + 'px';
+    lane.appendChild(box);
+  }
+}
+function onSelMove(e) {
+  if (!sel) return;
+  if (Math.hypot(e.clientX - sel.x0, e.clientY - sel.y0) > 6) sel.moved = true;
+  if (!sel.moved) return;
+  const l = +sel.lane.dataset.pxh === PXH_WEEK ? laneAtX(e.clientX) : sel.lane;
+  if (l) sel.d1 = l.dataset.date;
+  sel.m1 = laneMin(sel.lane, e.clientY);
+  drawSel();
+}
+function onSelEnd() {
+  if (!sel) return;
+  const s0 = sel; sel = null; selJustEnded = true; setTimeout(() => (selJustEnded = false), 60);
+  s0.lane.removeEventListener('pointermove', onSelMove);
+  clearSel();
+  if (!s0.moved) { if (s0.blk) confirmBlocks([suggestionsFor(s0.d0).find(b => b.id === s0.blk)]); return; }
+  const lo = Math.min(s0.m0, s0.m1), hi = Math.max(s0.m0, s0.m1, lo + SNAP);
+  confirmBlocks(selDates(s0).flatMap(d => suggestionsFor(d).filter(b => b.start < hi && lo < b.end)));
+}
+function confirmBlocks(list) {
+  list = list.filter(Boolean);
+  if (!list.length) return toast('Nothing suggested there to confirm.');
+  list.forEach(b => S.blocks.push({ id: uid(), date: b.date, start: b.start, end: b.end, person: b.person }));
   save(); render();
-  toast(`Confirmed ${dayLabel(d)}${one ? ` (${PEOPLE[one.person].name} ${fmt(one.start)} to ${fmtEnd(one.end)} and the rest of the day)` : ''}.`);
+  const b = list[0];
+  toast(list.length === 1 ? `Confirmed ${PEOPLE[b.person].name}, ${dayLabel(b.date)} ${fmt(b.start)} to ${fmtEnd(b.end)}.` : `Confirmed ${list.length} shifts.`);
 }
+// keep a touch double-tap-and-drag from scrolling the page
+document.addEventListener('touchmove', e => { if (sel) e.preventDefault(); }, { passive: false });
 /* drag edges: the neighboring shift's edge follows and snaps */
 let drag = null, dragJustEnded = false;
 function onLaneDown(e) {
-  const edge = e.target.closest('.edge'); if (!edge) return;
+  const edge = e.target.closest('.edge');
+  if (!edge) {
+    const now = Date.now(), dbl = now - lastDown.t < 400 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 30;
+    lastDown = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
+    if (dbl) startSelect(e, e.currentTarget);
+    return;
+  }
   e.preventDefault(); e.stopPropagation();
   const blkEl = edge.closest('.blk'), lane = e.currentTarget, b = S.blocks.find(x => x.id === blkEl.dataset.id); if (!b) return;
   const which = edge.dataset.edge, list = blocksOn(b.date);
