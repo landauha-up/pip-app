@@ -191,3 +191,6 @@ h1{font-size:28px}
 .alert.night .when,.alert.night .pass,.alert.night .hint{color:#C9D3F2}
 .alert.night .btn.primary{background:#CCE5FF;color:#0E004A}
 .alert.night .btn.outline{color:#fff;border-color:rgba(255,255,255,.75);background:transparent}
+.legendl{display:grid;gap:6px;background:#fff;border:1px solid #E3E1EC;border-radius:16px;padding:10px 12px}
+.legendl div{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--navy)}
+.legendl svg{flex:none;width:40px;height:27px}
