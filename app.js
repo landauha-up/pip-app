@@ -230,7 +230,7 @@ function diaperSVG(kind, level, night) {
   let inner = '', style = '', dash = '';
   if (kind === 'pee') inner = blob('#FFE27A', 30 + level * 80) + motif('pee', 150 - level * 110, 40, 160, level < .5 ? 3 : 6);
   if (kind === 'gas') inner = blob('#9CC7F2', 70, 95, .9) + blob('#CCE5FF', 40, 80) + motif('gas', 60, 30, 170, 6);
-  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + [[100, 132], [68, 100], [132, 100], [100, 72]].map(([x, y]) => swirl(x, y)).join(''); style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
+  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + `<g transform="translate(100,104) scale(.72)" stroke-width="1">${POOP}</g>`; style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
   if (kind === 'off') dash = 'stroke-dasharray="8 8" opacity=".55"';
   return `<svg viewBox="0 0 200 165" style="${style}" aria-hidden="true"><defs><clipPath id="c${id}"><path d="${SHAPE}"/></clipPath>
     <filter id="b${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>
