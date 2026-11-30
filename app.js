@@ -1,13 +1,17 @@
-/* Pip: demo prototype for IPD 5510 Digital Prototype Demo Day.
-   Everything here is SAMPLE data (a pretend family). No real personal or health data.
-   State lives only in this browser (localStorage). The Pip device is simulated with
-   the "Simulate" controls; the real device link (MQTT over Wi-Fi) is not part of this build. */
+/* Diaper app prototype (IPD 5510, Hannah Landau). Rebuilt Nov 30 2026 from the approved
+   "App screens v1" and "Demo walkthrough" mockups.
+   Everything here is SAMPLE data for a pretend family (Henry, Dad, Mom, Nan).
+   State lives only in this browser (localStorage). The device and Bluetooth distances are
+   simulated: see Settings > Try it out, and tap a distance on the Team page. */
 
-const KEY = 'pip-demo-v5';
+const APP = '[App name]';          // placeholder until the new name is chosen
+const KEY = 'diaper-app-v6';
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScaP8q5moJUXdaTbvfv9TCxrhUsxv41jsvfjWMHsFe-kJBadw/viewform';
-const PX_PER_MIN = 48 / 60;
-const SNAP = 15;
+const PASS_AFTER = 120;            // seconds before an unanswered alert passes on
+const SNAP = 15;                   // minutes
+const PXH_DAY = 44, PXH_WEEK = 13; // pixels per hour
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
 const pad = n => String(n).padStart(2, '0');
@@ -17,958 +21,646 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const today = () => iso(new Date());
 function addDays(s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
 function dayDiff(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
-const weekday = s => new Date(s + 'T12:00:00').getDay(); // 0 Sun
-const isWeekend = s => [0, 6].includes(weekday(s));
-function mondayOf(s) { return addDays(s, -((weekday(s) + 6) % 7)); }
-function dayLabel(s) {
-  const n = dayDiff(today(), s);
-  if (n === 0) return 'Today';
-  if (n === 1) return 'Tomorrow';
-  if (n === -1) return 'Yesterday';
-  return new Date(s + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const weekday = s => new Date(s + 'T12:00:00').getDay();
+const mondayOf = s => addDays(s, -((weekday(s) + 6) % 7));
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+function fmt(min, short) {
+  min = ((min % 1440) + 1440) % 1440;
+  const h = Math.floor(min / 60), m = min % 60, ap = h < 12 ? 'am' : 'pm', h12 = (h + 11) % 12 + 1;
+  if (short) return m ? `${h12}:${pad(m)}` : `${h12}`;
+  return m ? `${h12}:${pad(m)} ${ap}` : `${h12} ${ap}`;
 }
-const shortDay = s => new Date(s + 'T12:00:00').toLocaleDateString([], { weekday: 'short' });
+const fmtEnd = m => (m >= 1440 ? 'midnight' : fmt(m));
+const clock = ts => { const d = new Date(ts); return fmt(d.getHours() * 60 + d.getMinutes()); };
+function dayLabel(s, long) {
+  const n = dayDiff(today(), s);
+  const base = new Date(s + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  if (n === 0) return long ? 'Today, ' + base : 'Today';
+  if (n === 1) return long ? 'Tomorrow, ' + base : 'Tomorrow';
+  return base;
+}
+
+/* ---------- People ---------- */
+const PEOPLE = {
+  dad: { id: 'dad', name: 'Dad', role: 'Admin', color: 'var(--dad)', hex: '#C9C0EC' },
+  mom: { id: 'mom', name: 'Mom', role: 'Main caregiver', color: 'var(--mom)', hex: '#CCE5FF' },
+  nan: { id: 'nan', name: 'Nan', role: 'Helper, only when scheduled', color: 'var(--nan)', hex: '#E8DCCF', helper: true },
+};
+const DIST = { near: { label: 'Nearby', m: 2 }, house: { label: 'In the house', m: 9 }, away: { label: 'Away', m: 999 } };
+const nm = id => (id === S.me ? 'You' : PEOPLE[id].name);
 
 /* ---------- Sample data ---------- */
+function weekPattern(wd) {
+  const H = h => Math.round(h * 60);
+  const P = {
+    0: [[0, 7, 'mom'], [7, 13, 'dad'], [13, 19, 'mom'], [19, 24, 'dad']],
+    1: [[0, 6, 'dad'], [6, 14, 'mom'], [14, 21, 'dad'], [21, 24, 'mom']],
+    2: [[0, 6, 'dad'], [6, 11, 'mom'], [11, 16, 'nan'], [16, 21.5, 'dad'], [21.5, 24, 'mom']],
+    3: [[0, 7, 'mom'], [7, 15, 'mom'], [15, 22, 'dad'], [22, 24, 'dad']],
+    4: [[0, 6.5, 'dad'], [6.5, 10.5, 'mom'], [10.5, 16.5, 'nan'], [16.5, 21, 'dad'], [21, 24, 'mom']],
+    5: [[0, 6, 'mom'], [6, 13, 'dad'], [13, 20, 'mom'], [20, 24, 'dad']],
+    6: [[0, 8, 'dad'], [8, 15, 'mom'], [15, 23, 'dad'], [23, 24, 'mom']],
+  }[wd];
+  // merge same-person neighbors
+  const out = [];
+  P.forEach(([a, b, p]) => {
+    const last = out[out.length - 1];
+    if (last && last[2] === p && last[1] === H(a)) last[1] = H(b); else out.push([H(a), H(b), p]);
+  });
+  return out;
+}
 function sampleState() {
-  const now = Date.now(), t = today();
-  const blocks = [];
-  const add = (date, start, end, people) => blocks.push({ id: uid(), date, start, end, people });
-  // Each day of the week has its own rhythm: work, Nan's hours and bedtime handoffs
-  // start and end at different times. [start, end, people], minutes from midnight.
-  const H = (h, m = 0) => h * 60 + m;
-  const WEEK = {
-    0: [[0, H(8, 30), ['dad']], [H(8, 30), H(13), ['mom']], [H(13), H(18), ['dad']], [H(18), H(22), ['dad', 'mom']], [H(22), 1440, ['mom']]],                              // Sun
-    1: [[0, H(6, 30), ['mom']], [H(6, 30), H(12, 15), ['dad']], [H(12, 15), H(17), ['nan']], [H(17), H(21, 30), ['dad', 'mom']], [H(21, 30), 1440, ['mom']]],             // Mon
-    2: [[0, H(7), ['mom']], [H(7), H(11, 30), ['dad']], [H(11, 30), H(17), ['nan']], [H(17), H(22), ['dad', 'mom']], [H(22), 1440, ['mom']]],                               // Tue
-    3: [[0, H(7, 30), ['mom']], [H(7, 30), H(13), ['dad']], [H(13), H(18, 30), ['nan']], [H(18, 30), H(22, 30), ['dad', 'mom']], [H(22, 30), 1440, ['mom']]],              // Wed
-    4: [[0, H(6, 45), ['mom']], [H(6, 45), H(10, 30), ['dad']], [H(10, 30), H(16, 30), ['nan']], [H(16, 30), H(21), ['dad', 'mom']], [H(21), 1440, ['dad']]],            // Thu
-    5: [[0, H(7), ['mom']], [H(7), H(12), ['dad']], [H(12), H(16), ['nan']], [H(16), H(18), ['dad']], [H(18), H(23), ['dad', 'mom']], [H(23), 1440, ['mom']]],                                    // Fri
-    6: [[0, H(8), ['mom']], [H(8), H(13, 30), ['dad']], [H(13, 30), H(19), ['mom']], [H(19), H(23), ['dad', 'mom']], [H(23), 1440, ['dad']]],                             // Sat
-  };
-  // Three weeks of history plus today, so Pip can learn each weekday's pattern
+  const t = today(), now = Date.now(), blocks = [];
   for (let i = -21; i <= 0; i++) {
     const d = addDays(t, i);
-    WEEK[weekday(d)].forEach(([a, z, ppl]) => {
-      if (i === -9 && a === H(22)) return; // one night nobody wrote it down
-      add(d, a, z, ppl);
-    });
+    weekPattern(weekday(d)).forEach(([a, b, p]) => blocks.push({ id: uid(), date: d, start: a, end: b, person: p }));
   }
   return {
-    v: 5,
-    day: t,
-    baby: 'Henry',
-    people: [
-      { id: 'dad', name: 'Dad', admin: true, core: true },
-      { id: 'mom', name: 'Mom', admin: false, core: true },
-      { id: 'nan', name: 'Nan', admin: false, role: 'Nanny', core: false },
+    v: 6, me: 'dad', blocks,
+    order: ['dad', 'mom', 'nan'],
+    dist: { dad: 'near', mom: 'near', nan: 'away' },
+    mode: 'closest',
+    cal: { google: true, apple: false },
+    busy: [
+      { id: uid(), date: t, start: 11 * 60, end: 12 * 60 + 30, person: 'mom', what: 'Meeting', src: 'Google Calendar' },
+      { id: uid(), date: addDays(t, 1), start: 9 * 60, end: 10 * 60, person: 'dad', what: 'Dentist', src: 'Google Calendar' },
     ],
-    me: 'dad',
-    blocks,
-    // {id, date, start, end, person}: "Not Mom" times. Two samples today: one already
-    // covered by Nan (faded), one nobody has picked up yet (bright red, the team rallies).
-    away: [
-      { id: uid(), date: t, start: 13 * 60, end: 15 * 60, person: 'mom' },
-      { id: uid(), date: t, start: 21 * 60 + 30, end: 22 * 60 + 30, person: 'mom' },
-    ],
-    dismissed: [], // suggestion keys the family dismissed
-    lastChanged: now - 72 * 60000,
-    poops: [now - 6 * 3600000, now - 75 * 60000],
-    history: [],
-    pip: { connected: true, battery: 80, led: false },
-    alert: null,
-    handled: null,
-    settings: { demo: true, tracking: false, night: 'auto', delay: 20, handoff: 180 },
-    introSeen: false,
-    cal: { google: false, apple: false }, // calendar sync (simulated)
+    diaper: { kind: 'clean', level: 0, since: now - 72 * 60000 },
+    lastChanged: now - 72 * 60000, changedBy: 'mom', changedHow: 'device',
+    connected: true, battery: 80, pack: { tops: 2, plates: 8 },
+    alert: null, night: 'auto', daycare: false,
+    tipSeen: false, walkDone: false,
     log: [],
   };
 }
-
-let S = load();
-let tab = 'home';
-let sensing = null;
-let chimeTimer = null;
-let weekView = false;
-let viewDay = today();
-let viewWeek = mondayOf(today());
-
+let S;
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 5) {
-      if (s.day !== today()) { s.day = today(); s.poops = []; }
-      return s;
+  try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+  if (!S || S.v !== 6) S = sampleState();
+  // keep sample week rolling: if the last stored day is before today, add history up to today
+  const t = today();
+  for (let i = -21; i <= 0; i++) {
+    const d = addDays(t, i);
+    if (!S.blocks.some(b => b.date === d) && dayDiff(d, t) >= 0 && !(S.cleared || []).includes(d))
+      weekPattern(weekday(d)).forEach(([a, b, p]) => S.blocks.push({ id: uid(), date: d, start: a, end: b, person: p }));
+  }
+  S.blocks = S.blocks.filter(b => dayDiff(b.date, t) <= 35 || dayDiff(t, b.date) <= 35);
+}
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+
+/* ---------- Schedule logic ---------- */
+const blocksOn = d => S.blocks.filter(b => b.date === d).sort((a, b) => a.start - b.start);
+function suggestionsFor(d) {
+  if (dayDiff(today(), d) <= 0 || blocksOn(d).length) return [];
+  // same weekday in 2 of the last 3 weeks (looking back from today)
+  let back = d; while (dayDiff(back, today()) < 0) back = addDays(back, -7);
+  const weeks = [back, addDays(back, -7), addDays(back, -14)].map(blocksOn);
+  return weeks[0].filter(b => weeks.slice(1).some(w => w.some(x => x.start === b.start && x.end === b.end && x.person === b.person)))
+    .map(b => ({ id: 'sug-' + d + '-' + b.start, date: d, start: b.start, end: b.end, person: b.person, sug: true }));
+}
+const busyOn = d => (S.cal.google || S.cal.apple) ? S.busy.filter(b => b.date === d) : [];
+function isBusy(p, d = today(), m = nowMin()) { return busyOn(d).find(b => b.person === p && b.start <= m && m < b.end); }
+function onDutyAt(d = today(), m = nowMin()) { const b = blocksOn(d).find(b => b.start <= m && m < b.end); return b ? b.person : null; }
+function nextShiftFor(p) {
+  const t = today(), m = nowMin();
+  for (let i = 0; i < 8; i++) {
+    const d = addDays(t, i);
+    const list = (blocksOn(d).length ? blocksOn(d) : suggestionsFor(d)).filter(b => b.person === p && (i > 0 || b.start > m));
+    if (list.length) {
+      // merge a run that continues past midnight into one label
+      return { date: d, start: list[0].start, end: list[0].end };
     }
-  } catch (e) { /* fall through */ }
-  return sampleState();
-}
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
-
-/* ---------- Helpers ---------- */
-const person = id => S.people.find(p => p.id === id);
-const nameOf = id => (person(id) || { name: 'Someone' }).name;
-const namesOf = ids => ids.map(nameOf).join(' + ');
-const fullNames = ids => ids.map(nameOf).join(' and '); // "Mom and Dad", written out in the calendar
-const allIds = () => S.people.map(p => p.id);
-function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
-function fmtMin(m) {
-  m = ((m % 1440) + 1440) % 1440;
-  let h = Math.floor(m / 60), mm = m % 60, ap = h >= 12 ? 'pm' : 'am';
-  h = h % 12 || 12;
-  return mm ? `${h}:${pad(mm)} ${ap}` : `${h} ${ap}`;
-}
-function fmtEnd(m) { return m >= 1440 ? 'midnight' : fmtMin(m); }
-function fmtTime(ts) { const d = new Date(ts); return `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() >= 12 ? 'pm' : 'am'}`; }
-function fmtDur(mins) {
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60), m = mins % 60;
-  return m ? `${h} hr ${m} min` : `${h} hr${h > 1 ? 's' : ''}`;
-}
-function ago(ts) {
-  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (s < 60) return s < 10 ? 'just now' : `${s} sec ago`;
-  return `${Math.floor(s / 60)} min ago`;
-}
-function mmss(sec) { sec = Math.max(0, Math.ceil(sec)); return `${Math.floor(sec / 60)}:${pad(sec % 60)}`; }
-function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
-const delaySec = () => S.settings.demo ? 5 : S.settings.delay;
-const handoffSec = () => S.settings.demo ? 20 : S.settings.handoff;
-
-/* ---------- Schedule model ---------- */
-const blocksOn = date => S.blocks.filter(b => b.date === date);
-const awayOn = date => S.away.filter(a => a.date === date);
-function awayAt(date, m) { return awayOn(date).filter(a => a.start <= m && m < a.end).map(a => a.person); }
-function isAway(id, date = today(), m = nowMin()) { return awayAt(date, m).includes(id); }
-// Who is on duty at minute m: people in confirmed shifts, minus anyone marked "Not available"
-function scheduledAt(date, m) { return [...new Set(blocksOn(date).filter(b => b.start <= m && m < b.end).flatMap(b => b.people))].filter(person); }
-// Who else is on duty for the whole of a "Not X" time (confirmed shifts only)
-function coveredBy(a) {
-  let who = null;
-  for (let m = a.start; m < a.end; m += 15) {
-    const here = scheduledAt(a.date, m).filter(id => id !== a.person && !isAway(id, a.date, m));
-    who = who === null ? here : who.filter(id => here.includes(id));
-    if (!who.length) return [];
   }
-  return who || [];
+  return null;
 }
-function onDutyAt(m, date = today()) { const out = awayAt(date, m); return scheduledAt(date, m).filter(id => !out.includes(id)); }
-const coreIds = () => S.people.filter(p => p.core).map(p => p.id);
-// Who Pip falls back to when no one is scheduled: the main caregivers (parents) who aren't marked "Not".
-// Helpers like a nanny are only alerted when they're scheduled.
-const available = (date = today(), m = nowMin()) => coreIds().filter(id => !isAway(id, date, m));
+function currentShiftFor(p) {
+  const b = blocksOn(today()).find(b => b.person === p && b.start <= nowMin() && nowMin() < b.end);
+  return b || null;
+}
 
-// Pattern recognition: if the same person covered the same time slot on the same
-// weekday at least 2 of the last 3 weeks (e.g. Nan on Tuesdays 11:30 to 5), suggest it
-// as a faded shift on upcoming days where that time isn't covered yet.
-const sugKey = (date, b) => `${date}|${b.start}|${b.end}|${b.people.slice().sort().join('+')}`;
-function suggestionsOn(date) {
-  // Suggestions only appear for days ahead: the habit we want is planning ahead, not last-minute
-  if (dayDiff(today(), date) <= 0) return [];
-  const counts = new Map();
-  for (let i = 1; i <= 21; i++) {
-    const d = addDays(today(), -i);
-    if (weekday(d) !== weekday(date)) continue;
-    blocksOn(d).forEach(b => {
-      const k = `${b.start}|${b.end}|${b.people.slice().sort().join('+')}`;
-      const c = counts.get(k) || { start: b.start, end: b.end, people: b.people.slice(), days: new Set() };
-      c.days.add(d); counts.set(k, c);
-    });
+/* ---------- Routing ---------- */
+function canBeAlerted(p) {
+  if (isBusy(p)) return false;
+  if (PEOPLE[p].helper && onDutyAt() !== p) return false;
+  return true;
+}
+function pickTarget(declined = []) {
+  const duty = onDutyAt();
+  const pool = S.order.filter(p => !declined.includes(p) && canBeAlerted(p));
+  if (!pool.length) return { to: null, why: 'Nobody else is free, so everyone is alerted.' };
+  if (S.mode === 'closest') {
+    const ranked = pool.slice().sort((a, b) => DIST[S.dist[a]].m - DIST[S.dist[b]].m);
+    const best = ranked[0];
+    if (DIST[S.dist[best]].m >= 999) {
+      const d = duty && pool.includes(duty) ? duty : best;
+      return { to: d, why: 'Nobody is nearby, so it goes to ' + (d === duty ? 'whoever is on duty.' : 'the next person in line.') };
+    }
+    const tied = ranked.filter(p => Math.abs(DIST[S.dist[p]].m - DIST[S.dist[best]].m) < 3);
+    if (tied.length > 1 && duty && tied.includes(duty)) return { to: duty, why: 'About the same distance, so whoever is on duty gets it.' };
+    return { to: best, why: (best === S.me ? "You're" : PEOPLE[best].name + ' is') + ' closest.' };
   }
-  const mine = blocksOn(date);
-  const out = [];
-  counts.forEach(c => {
-    if (c.days.size < 2) return;
-    if (mine.some(b => b.start < c.end && c.start < b.end)) return;
-    if (out.some(s => s.start < c.end && c.start < s.end)) return;
-    const key = sugKey(date, c);
-    if (S.dismissed.includes(key)) return;
-    out.push({ id: 's:' + key, key, date, start: c.start, end: c.end, people: c.people, sugg: true, seen: c.days.size });
-  });
-  return out.sort((a, b) => a.start - b.start);
+  if (duty && pool.includes(duty)) return { to: duty, why: (duty === S.me ? "You're" : PEOPLE[duty].name + ' is') + ' on duty.' };
+  return { to: pool[0], why: 'Next in the backup order.' };
 }
-// Every minute of every day shows someone: confirmed shifts, then Pip's pattern guesses
-// (upcoming days only), then a faded default for anything left: the main caregivers,
-// since that's who Pip alerts when no one is scheduled.
-function fadedOn(date) {
-  const sugg = suggestionsOn(date);
-  const taken = [...blocksOn(date), ...sugg].map(b => [b.start, b.end]).sort((x, y) => x[0] - y[0]);
-  const gaps = []; let at = 0;
-  taken.forEach(([a, z]) => { if (a > at) gaps.push([at, a]); at = Math.max(at, z); });
-  if (at < 1440) gaps.push([at, 1440]);
-  const core = coreIds();
-  const dflt = gaps.filter(([a, z]) => z - a >= 15).map(([a, z]) => {
-    const key = `${date}|${a}|${z}|default`;
-    return { id: 's:' + key, key, date, start: a, end: z, people: core.slice(), sugg: true, dflt: true };
-  });
-  return [...sugg, ...dflt].sort((a, b) => a.start - b.start);
+function startAlert() {
+  const t = pickTarget([]);
+  S.alert = { start: Date.now(), to: t.to, why: t.why, declined: [], onIt: null, deadline: Date.now() + PASS_AFTER * 1000 };
+  save();
 }
-function confirmSugg(s) {
-  S.blocks.push({ id: uid(), date: s.date, start: s.start, end: s.end, people: s.people.slice() });
-}
-function findSugg(id) {
-  const date = id.slice(2).split('|')[0];
-  return fadedOn(date).find(s => s.id === id);
-}
-// Put people on duty for [a, z) on a date, trimming whatever was there before
-function setRange(date, a, z, people) {
-  const next = [];
-  S.blocks.forEach(b => {
-    if (b.date !== date || b.end <= a || b.start >= z) return next.push(b);
-    if (b.start < a) next.push({ ...b, id: uid(), end: a });
-    if (b.end > z) next.push({ ...b, id: uid(), start: z });
-  });
-  S.blocks = next;
-  if (people.length) S.blocks.push({ id: uid(), date, start: a, end: z, people: people.slice() });
-}
-function setAwayRange(date, a, z, ids) {
-  S.away = S.away.filter(x => !(x.date === date && x.start === a && x.end === z));
-  ids.forEach(p => S.away.push({ id: uid(), date, start: a, end: z, person: p }));
+function passAlert(from, reason) {
+  const a = S.alert; if (!a) return;
+  a.declined.push(from);
+  const t = pickTarget(a.declined);
+  a.to = t.to; a.why = reason || t.why; a.deadline = Date.now() + PASS_AFTER * 1000; a.passedFrom = from;
+  save();
 }
 
-function currentShift() {
-  const t = today(), m = nowMin(), people = onDutyAt(m);
-  const key = people.join();
-  const cuts = [...new Set([1440, ...blocksOn(t).flatMap(b => [b.start, b.end]), ...awayOn(t).flatMap(a => [a.start, a.end])])].filter(x => x > m).sort((a, b) => a - b);
-  let until = 1440;
-  for (const c of cuts) { if (c >= 1440 || onDutyAt(c).join() !== key) { until = c; break; } }
-  const next = until < 1440 ? onDutyAt(until) : [];
-  const sugg = suggestionsOn(t).find(s => s.start === until);
-  return { people, until, next, sugg };
+/* ---------- Device events (simulated) ---------- */
+function setDiaper(kind, level = 0) {
+  if (!S.connected && kind !== 'off') { toast("The device isn't connected."); return; }
+  const prev = S.diaper;
+  S.diaper = { kind, level, since: Date.now(), prev: kind === 'gas' ? prev : null };
+  if (kind === 'poop') startAlert();
+  save(); render();
+}
+function deviceButton() {
+  if (!S.connected) { toast("The device isn't connected."); return; }
+  const who = S.alert ? (S.alert.onIt || S.alert.to || S.me) : (onDutyAt() || S.me);
+  S.lastChanged = Date.now(); S.changedBy = who; S.changedHow = 'device';
+  S.diaper = { kind: 'clean', level: 0, since: Date.now() };
+  S.alert = null;
+  S.log.unshift({ at: Date.now(), by: who });
+  if (S.pack.plates > 0) S.pack.plates--;
+  save(); render();
+  toast(`Changed by ${nm(who)} on the device. Everyone's phone updated.`);
 }
 
-/* ---------- Night mode ---------- */
-function isNight() {
-  if (S.settings.night === 'on') return true;
-  if (S.settings.night === 'off') return false;
-  const h = new Date().getHours();
-  return h >= 21 || h < 6;
+/* ---------- Diaper drawing ---------- */
+const SHAPE = 'M22,30 Q22,18 34,18 H166 Q178,18 178,30 V62 Q178,82 158,90 Q132,101 127,128 Q123,150 100,150 Q77,150 73,128 Q68,101 42,90 Q22,82 22,62 Z';
+const PTS = [[100, 132], [78, 104], [122, 100], [55, 72], [145, 70], [100, 72], [78, 48], [122, 46]];
+const drop = (x, y) => `<g transform="translate(${x},${y}) scale(1.7)"><path d="M0,-8 C5,-1 6,3 0,6 C-6,3 -5,-1 0,-8 Z" fill="#E3A600"/><circle cx="-2" cy="1" r="1.5" fill="#fff" opacity=".9"/></g>`;
+const bub = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".45" stroke="#5C8FD6" stroke-width="2.6"/><circle cx="${x - r * .35}" cy="${y - r * .35}" r="${r * .25}" fill="#fff"/>`;
+const swirl = (x, y) => `<g transform="translate(${x},${y}) scale(1.7)"><path d="M-7,2 a7,6 0 1 1 7,6 a4,3.5 0 1 1 -3.5,-4 a1.6,1.6 0 1 1 1.6,1.4" fill="none" stroke="#CCE5FF" stroke-width="2" stroke-linecap="round"/></g>`;
+function motif(kind, top, x0, x1, n) {
+  let out = '', i = 0;
+  for (const [x, y] of PTS) {
+    if (y - 10 < top || !(x0 + 10 < x && x < x1 - 10)) continue;
+    if (i >= n) break;
+    out += kind === 'pee' ? drop(x, y) : kind === 'gas' ? bub(x, y, (4 + (i % 3) * 2) * 1.6) : swirl(x, y);
+    i++;
+  }
+  return out;
+}
+function diaperSVG(kind, level, night) {
+  const id = 'd' + uid(), line = night ? '#CCE5FF' : '#0E004A';
+  const blob = (c, r, cy = 105, op = 1) => `<circle cx="100" cy="${cy}" r="${r}" fill="${c}" opacity="${op}" filter="url(#b${id})"/>`;
+  let inner = '', style = '', dash = '';
+  if (kind === 'pee') inner = blob('#FFE27A', 30 + level * 80) + motif('pee', 150 - level * 110, 40, 160, level < .5 ? 3 : 6);
+  if (kind === 'gas') inner = blob('#9CC7F2', 70, 95, .9) + blob('#CCE5FF', 40, 80) + motif('gas', 60, 30, 170, 6);
+  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + motif('poop', 60, 30, 170, 6); style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
+  if (kind === 'off') dash = 'stroke-dasharray="8 8" opacity=".55"';
+  return `<svg viewBox="0 0 200 165" style="${style}" aria-hidden="true"><defs><clipPath id="c${id}"><path d="${SHAPE}"/></clipPath>
+    <filter id="b${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>
+    <path d="${SHAPE}" fill="#FFFFFF" ${kind === 'off' ? 'opacity=".5"' : ''}/><g clip-path="url(#c${id})">${inner}</g>
+    <path d="${SHAPE}" fill="none" stroke="${line}" stroke-width="3.5" stroke-linejoin="round" ${dash}/>
+    <path d="M22,40 H178" stroke="${line}" stroke-width="2" opacity=".25"/>
+    <rect x="12" y="30" width="16" height="22" rx="6" fill="${line}" opacity=".18"/><rect x="172" y="30" width="16" height="22" rx="6" fill="${line}" opacity=".18"/></svg>`;
 }
 
-/* ---------- Render ---------- */
+/* ---------- Shell ---------- */
+let tab = 'home', sched = { view: 'day', date: today() }, sub = null;
+const isNight = () => S.night === 'on' || (S.night === 'auto' && (new Date().getHours() >= 20 || new Date().getHours() < 6));
+const ICONS = {
+  home: '<svg viewBox="0 0 24 24"><path d="M3 11 L12 4 L21 11 V20 H14 V14 H10 V20 H3 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  schedule: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10 H21 M8 3 V7 M16 3 V7" stroke="currentColor" stroke-width="2"/></svg>',
+  team: '<svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="10" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20 C3 15 15 15 15 20 M14 19 C15 15 21 15 21 19" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  gear: '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+function renderTabs() {
+  $('#tabs').innerHTML = ['home', 'schedule', 'team'].map(t =>
+    `<button class="tab ${tab === t && !sub ? 'active' : ''}" data-tab="${t}" aria-label="${t}">${ICONS[t]}<span>${t[0].toUpperCase() + t.slice(1)}</span></button>`).join('');
+}
 function render() {
-  document.body.classList.toggle('night', isNight());
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  renderBanner();
-  const el = $('#screen');
-  const keepScroll = $('#tl') ? $('#tl').scrollTop : $('#wkBody') ? $('#wkBody').scrollTop : null;
-  if (tab === 'home') el.innerHTML = homeHTML();
-  if (tab === 'schedule') { el.innerHTML = scheduleHTML(); wireSchedule(keepScroll); }
-  if (tab === 'team') el.innerHTML = teamHTML();
+  const night = isNight();
+  const ph = $('#phone');
+  ph.classList.toggle('night', night);
+  ['clean', 'pee', 'gas', 'poop', 'plain'].forEach(k => ph.classList.remove('bg-' + k));
+  if (!night) ph.classList.add('bg-' + (tab === 'home' && !sub ? (!S.connected ? 'plain' : S.diaper.kind) : 'plain'));
+  renderTabs();
+  const scr = $('#screen');
+  const keep = tab === 'schedule' && !sub && $('.tl', scr) ? $('.tl', scr).scrollTop : null;
+  scr.innerHTML = sub === 'settings' ? settingsView() : tab === 'home' ? homeView() : tab === 'schedule' ? scheduleView() : teamView();
+  if (tab === 'schedule' && !sub) afterSchedule(keep);
   renderAlert();
 }
 
-function renderBanner() {
-  const b = $('#banner');
-  let msg = '';
-  if (!S.pip.connected) msg = `<span>Pip lost connection. Check on ${esc(S.baby)} the usual way for now.</span><button data-act="reconnect">Reconnect</button>`;
-  else if (S.pip.battery < 20) msg = `<span>Pip battery is low (${S.pip.battery}%). Swap in a charged Pip from your pack.</span><button data-act="charge">Swapped</button>`;
-  b.innerHTML = msg;
-  b.classList.toggle('hidden', !msg);
+/* ---------- Home ---------- */
+function dayBar(d = today(), withNow = true) {
+  const list = blocksOn(d).length ? blocksOn(d) : suggestionsFor(d);
+  const pct = m => (m / 1440 * 100).toFixed(2) + '%';
+  const segs = list.map(b => `<span style="left:${pct(b.start)};width:${pct(b.end - b.start)};background:${PEOPLE[b.person].hex}"></span>`).join('');
+  const names = list.filter(b => b.end - b.start >= 150).map(b => `<span style="left:${pct((b.start + b.end) / 2)};transform:translateX(-50%)"><b>${PEOPLE[b.person].name}</b></span>`).join('');
+  const ticks = [[0, '12a'], [360, '6a'], [720, '12p'], [1080, '6p'], [1440, '12a']]
+    .map(([m, l]) => `<span style="left:${pct(m)};${m === 1440 ? 'transform:translateX(-100%)' : m ? 'transform:translateX(-50%)' : ''}">${l}</span>`).join('');
+  return `<div class="dbar wrap"><div class="dbar" style="margin:0">${segs}</div>${withNow ? `<i style="left:${pct(nowMin())}"></i>` : ''}</div>
+    <div class="tk">${ticks}</div><div class="tk" style="margin-top:2px">${names}</div>`;
 }
-
-function pipChip() {
-  if (!S.pip.connected) return `<span class="chip warn">Pip not connected</span>`;
-  if (S.pip.battery < 20) return `<span class="chip warn">Pip · ${S.pip.battery}% battery</span>`;
-  return `<span class="chip ok">Pip connected · ${S.pip.battery}%</span>`;
-}
-
-
-function dutyCard() {
-  const sh = currentShift(), t = today(), m = nowMin();
-  const outNow = awayAt(t, m);
-  const outTxt = outNow.map(id => {
-    const a = awayOn(t).find(x => x.person === id && x.start <= m && m < x.end);
-    return `${nameOf(id)} can't until ${fmtEnd(a.end)}`;
-  }).join(' · ');
-  let head, sub, mine = false, extra = '';
-  if (!sh.people.length) {
-    const who = available();
-    head = 'No one on duty';
-    sub = `Alerts go to ${who.length ? namesOf(who) : 'everyone'} until someone is scheduled.`;
-    const scheduled = scheduledAt(t, m);
-    if (scheduled.length && outNow.length) {
-      extra = `<div style="margin-top:10px">${allIds().filter(id => !isAway(id)).map(id => `<button class="chip" style="min-height:40px;margin:0 6px 6px 0" data-act="cover" data-p="${id}">Ask ${esc(id === S.me ? 'me' : nameOf(id))} to cover</button>`).join('')}</div>`;
-    }
-  } else {
-    mine = sh.people.includes(S.me);
-    const others = sh.people.filter(id => id !== S.me);
-    if (mine && others.length) head = `You're on duty with ${namesOf(others)}`;
-    else if (mine) head = "You're on duty";
-    else head = `${namesOf(sh.people)} ${sh.people.length > 1 ? 'are' : 'is'} on duty`;
-    const left = sh.until - m;
-    const nextTxt = sh.next.length ? `then ${sh.next.length === 1 && sh.next[0] === S.me ? 'you' : namesOf(sh.next)}`
-      : sh.sugg ? `then maybe ${namesOf(sh.sugg.people)} (not confirmed yet)` : 'then no one is scheduled';
-    sub = `for ${fmtDur(left)} more, ${nextTxt}`;
+function statusWords() {
+  const d = S.diaper, a = S.alert;
+  if (!S.connected || d.kind === 'off') return ['Unable to read', "The device isn't connected. Check the battery or press and hold its button."];
+  if (d.kind === 'poop') {
+    if (!a) return ['Needs a change', ''];
+    if (a.onIt) return [a.onIt === S.me ? "You're on it" : `${PEOPLE[a.onIt].name}'s on it`, 'Press the device button when the change is done.'];
+    if (!a.to) return ['Needs a change', 'Nobody else is free, so everyone was alerted.'];
+    if (a.to === S.me) return ['Needs a change', a.why];
+    return [a.passedFrom ? `Passed to ${PEOPLE[a.to].name}` : 'Needs a change', a.passedFrom ? `${nm(a.passedFrom)} couldn't, so ${PEOPLE[a.to].name} has the alert.` : `${PEOPLE[a.to].name} has the alert. ${a.why}`];
   }
-  return `<div class="card ${mine ? 'status clean' : ''}"><div class="label">On duty now</div>
-    <div class="mid">${esc(head)}</div><div class="muted">${esc(sub)}</div>
-    ${outTxt ? `<div class="small" style="margin-top:6px"><b>✕ ${esc(outTxt)}</b></div>` : ''}${extra}
-    <button class="btn quiet" data-act="away" style="margin-top:12px;min-height:44px;font-size:15px">I can't be on duty</button></div>`;
+  if (d.kind === 'gas') return ['Just gas', 'No change needed. Nobody gets an alert.'];
+  if (d.kind === 'pee') return [d.level < .5 ? 'A little wet' : 'Wet', d.level < .5 ? 'Not time yet.' : 'Not time yet. Pee alone doesn’t send an alert.'];
+  return ['Clean', `Changed ${clock(S.lastChanged)} by ${nm(S.changedBy)}${S.changedHow === 'device' ? ', on the device' : ''}`];
+}
+function homeView() {
+  const night = isNight(), d = S.diaper, [word, hint] = statusWords();
+  const duty = onDutyAt(), cur = duty && currentShiftFor(duty), busy = duty && isBusy(duty);
+  const mine = currentShiftFor(S.me), next = nextShiftFor(S.me);
+  let dutyLine = 'Nobody is scheduled', dutySub = 'Alerts go to whoever is closest.';
+  if (duty) { dutyLine = `${duty === S.me ? 'You' : PEOPLE[duty].name}, until ${fmtEnd(cur.end)}`; dutySub = busy ? `${PEOPLE[duty].name} is busy until ${fmt(busy.end)} (${busy.src}). Alerts go to the next person.` : ''; }
+  let youT = "YOU'RE NEXT", youL = 'Nothing planned yet';
+  if (mine && duty === S.me) youT = "YOU'RE NEXT AFTER THIS";
+  else if (mine) { youT = "YOU'RE ON NOW"; youL = `Until ${fmtEnd(mine.end)}`; }
+  if (!(mine && duty !== S.me) && next) youL = `${dayLabel(next.date)}, ${fmt(next.start)} to ${fmtEnd(next.end)}`;
+  const t = new Date();
+  return `<div class="top"><h1 style="font-size:26px">Henry</h1><div class="row" style="gap:4px"><span class="r">${fmt(t.getHours() * 60 + t.getMinutes())}</span><button class="icon-btn" data-act="settings" aria-label="Settings">${ICONS.gear}</button></div></div>
+  <div class="hero" id="heroBox">${diaperSVG(S.connected ? d.kind : 'off', d.level, night)}
+    <div class="word">${esc(word)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}
+    ${d.kind === 'poop' && S.alert && S.alert.to === S.me && !S.alert.onIt ? `<button class="btn primary" style="margin-top:14px" data-act="openAlert">Open the alert</button>` : ''}
+  </div>
+  <div id="dutyBox">
+  <div class="glass"><div class="row"><span class="av" style="background:${duty ? PEOPLE[duty].hex : 'var(--track)'}">${duty ? PEOPLE[duty].name[0] : '?'}</span>
+    <div><div class="tiny">On duty now</div><div class="who">${esc(dutyLine)}</div>${dutySub ? `<div class="meta">${esc(dutySub)}</div>` : ''}</div></div></div>
+  <div class="glass"><div class="row"><span class="av" style="background:${PEOPLE[S.me].hex}">${PEOPLE[S.me].name[0]}</span>
+    <div><div class="tiny">${youT}</div><div class="who">${esc(youL)}</div></div></div>${dayBar()}</div>
+  </div>`;
 }
 
-function stripHTML() {
-  const t = today(), m = nowMin();
-  const cuts = [...new Set([0, 1440, ...blocksOn(t).flatMap(b => [b.start, b.end]), ...awayOn(t).flatMap(a => [a.start, a.end])])].sort((a, b) => a - b);
-  const segs = [];
-  for (let i = 0; i < cuts.length - 1; i++) {
-    const a = cuts[i], z = cuts[i + 1], who = onDutyAt(a);
-    const last = segs[segs.length - 1];
-    if (last && last.key === who.join()) { last.z = z; continue; }
-    segs.push({ a, z, who, key: who.join() });
-  }
-  return `<div class="strip">${segs.map(s => {
-    // No one planned: faded default, because both main caregivers get the alerts then
-    const cls = s.who.length === 0 ? 'p-multi dflt' : s.who.length > 1 ? 'p-multi' : pClass(s.who[0]);
-    const now = m >= s.a && m < s.z ? ' now' : '';
-    const label = s.who.length ? namesOf(s.who) : namesOf(coreIds());
-    const fits = (s.z - s.a) * 0.22 >= label.length * 6.2 + 10;
-    return `<div class="${cls}${now}" style="flex:${s.z - s.a}" title="${fmtMin(s.a)} to ${fmtEnd(s.z)}${s.who.length ? '' : ' · no one planned, both alerted'}">${fits ? esc(label) : ''}</div>`;
-  }).join('')}</div>
-  <div class="row small muted" style="margin-top:4px"><span>12 am</span><span>noon</span><span>12 am</span></div>`;
+/* ---------- Alert (full screen, for the person it is routed to) ---------- */
+let alertHidden = false;
+function renderAlert() {
+  const el = $('#alert'), a = S.alert;
+  const show = a && a.to === S.me && !a.onIt && S.diaper.kind === 'poop' && !alertHidden;
+  el.classList.toggle('hidden', !show);
+  if (!show) return;
+  const night = isNight();
+  el.classList.toggle('night', night);
+  const left = Math.max(0, Math.round((a.deadline - Date.now()) / 1000));
+  const nextP = pickTarget([...a.declined, S.me]).to;
+  el.innerHTML = `<div class="when">${clock(a.start).toUpperCase()} · ${esc(a.why.toUpperCase())}</div>
+    <div class="spacer"></div>
+    <div class="hero" style="margin:0">${diaperSVG('poop', 1, night)}</div>
+    <div class="word">Henry needs a change</div>
+    <div class="hint">${night ? 'Silent alert. ' : ''}Press the device button when you're done.</div>
+    <div class="spacer"></div>
+    <div class="actions"><button class="btn primary" data-act="onIt">I'm on it</button>
+    <button class="btn outline" data-act="cant">Can't right now</button></div>
+    <div class="pass">${nextP ? `Passes to ${PEOPLE[nextP].name} in ${Math.floor(left / 60)}:${pad(left % 60)} if you don't answer` : 'Nobody else is free right now'}</div>`;
 }
 
-function homeHTML() {
-  const needs = !!S.alert;
-  const me = person(S.me);
-  const poopsLast = S.poops.length ? fmtTime(S.poops[S.poops.length - 1]) : null;
-  let h = `<div class="top"><h1>${greeting()}, ${esc(me ? me.name : '')}</h1>
-    <button class="gear" data-act="settings" aria-label="Settings">⚙</button></div>`;
-  if (!S.introSeen) h += `<div class="intro"><b>Welcome to Pip.</b> This is a prototype with a pretend family: baby Henry, Dad, Mom and Nan the nanny. You're Dad. Nothing here is real data.<br><br>
-    <b>Things to try:</b><br>1. <b>Plan who's on duty</b> in Schedule, by the day or the week. Upcoming days show faded shifts, Pip's guesses from past weeks: double-tap one to confirm it.<br>
-    2. <b>Say you can't</b> with "I can't be on duty", for example for a last-minute meeting.<br>
-    3. Tap <b>Pretend to be the Pip device</b> at the bottom and choose "Diaper is soiled", then answer the alert or pass it on with "Can't right now".<br>
-    <button class="link" data-act="intro-ok" style="padding-left:0">Got it</button></div>`;
-  if (S.handled && S.handled.for.includes(S.me)) h += `<div class="note">✓ ${esc(S.handled.text)} <button class="link" data-act="handled-ok">OK</button></div>`;
-  if (sensing && sensing.kind === 'soiled') h += `<div class="note">Pip is noticing a smell. It waits ${delaySec()} seconds to be sure before alerting anyone, so passing gas doesn't set it off.</div>`;
-  const blind = !S.pip.connected && !needs;
-  h += `<div class="card status ${needs ? 'needs' : blind ? 'unknown' : 'clean'}">
-      <div class="row"><div class="label">${esc(S.baby)}'s diaper</div>${pipChip()}</div>
-      <div class="big">${needs ? 'Needs a change' : blind ? '— —' : 'Clean'}</div>
-      ${blind ? `<div class="mid" style="margin-top:2px">Unable to read</div><div class="muted" style="margin-top:4px">Pip isn't connected, so it can't tell. Check ${esc(S.baby)} the usual way. Last changed ${fmtTime(S.lastChanged)}.</div>`
-        : `<div class="muted" style="margin-top:6px">${needs ? `since ${fmtTime(S.alert.detectedAt)} · ` : ''}last changed ${fmtTime(S.lastChanged)}</div>`}
-    </div>`;
-  if (needs && !S.alert.to.includes(S.me)) {
-    const who = S.alert.everyone ? 'everyone who is free' : namesOf(S.alert.to);
-    h += `<div class="note">Pip is alerting <b>${esc(who)}</b>. You're not on duty, so your phone stays quiet.</div>
-      ${S.alert.to.map(id => `<div class="demo-answer"><div class="lbl"><span>DEMO ONLY</span> Pretend ${esc(nameOf(id))} answers on their phone:</div>
-        <button data-act="as-changed" data-id="${id}">✓ Changed</button><button data-act="as-cant" data-id="${id}">✕ Can't right now</button></div>`).join('')}`;
-  }
-  h += dutyCard();
-  h += `<div class="card"><div class="row"><div class="label">Today's shifts</div><button class="link small" data-act="tab" data-tab="schedule">See schedule</button></div>${stripHTML()}</div>`;
-  h += `<div class="card"><div class="label">Today</div><div class="mid">${S.poops.length} poop${S.poops.length === 1 ? '' : 's'}</div>
-      <div class="muted">${poopsLast ? `last at ${poopsLast} · counted by Pip, no logging` : 'counted by Pip, no logging'}</div></div>`;
-  h += `<a class="btn secondary feedback" href="${FEEDBACK_URL}" target="_blank" rel="noopener">Done trying Pip? Give feedback (2 min)</a>`;
-  return h;
+/* ---------- Schedule ---------- */
+function scheduleView() {
+  const d = sched.date, wk = sched.view === 'week';
+  const label = wk ? (() => { const m = mondayOf(d); return `${new Date(m + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })} to ${new Date(addDays(m, 6) + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })}`; })() : dayLabel(d, true);
+  const tip = S.tipSeen ? '' : `<div class="tipcard"><b>Faded shifts are guesses</b><br>We learn from the last few weeks. Double-tap one to make it real. Drag a shift's edge to change its time.<button class="btn" data-act="tipOk">Got it</button></div>`;
+  return `<div class="top"><h1>Schedule</h1><button class="icon-btn" data-act="addShift" aria-label="Add a shift" style="font-size:26px">+</button></div>
+  ${tip}
+  <div class="dhead"><button class="arrow" data-act="prev" aria-label="Previous">‹</button><b>${label}</b><button class="arrow" data-act="next" aria-label="Next">›</button>
+    <div class="seg"><button class="${wk ? '' : 'on'}" data-act="dayView">Day</button><button class="${wk ? 'on' : ''}" data-act="weekView">Week</button></div></div>
+  ${wk ? weekGrid() : dayGrid()}
+  <div class="legend"><i style="background:var(--mom)"></i>Mom <i style="background:var(--dad)"></i>Dad <i style="background:var(--nan)"></i>Nan <i class="hatch"></i>Busy (calendar) <i style="border:1.5px dashed var(--indigo);opacity:.6"></i>Suggested</div>`;
 }
-
-/* ---------- Schedule: shared bits ---------- */
-function pClass(id) { const n = nameOf(id); return ['Mom', 'Dad', 'Nan'].includes(n) ? `p-${n}` : 'p-other'; }
-function blockClass(b) { return b.sugg ? 'sugg' : b.people.length > 1 ? 'p-multi' : pClass(b.people[0]); }
-
-// Double-tap detection (works for touch and mouse)
-let lastTap = { key: null, t: 0 }, singleTimer = null;
-function tapOrDouble(key, onSingle, onDouble) {
-  const now = Date.now();
-  clearTimeout(singleTimer);
-  if (lastTap.key === key && now - lastTap.t < 380) { lastTap = { key: null, t: 0 }; onDouble(); return; }
-  lastTap = { key, t: now };
-  singleTimer = setTimeout(onSingle, 380);
+function blockHTML(b, pxh, compact) {
+  const top = b.start / 60 * pxh, h = (b.end - b.start) / 60 * pxh - 2;
+  const txt = compact ? (h > 14 ? PEOPLE[b.person].name : '') : `<b>${PEOPLE[b.person].name}${b.sug ? '?' : ''}</b>${h > 34 ? `${fmt(b.start)} to ${fmtEnd(b.end)}` : ''}`;
+  const edges = b.sug ? '' : `<div class="edge t" data-edge="start"></div><div class="edge b" data-edge="end"></div>`;
+  return `<div class="blk ${b.sug ? 'sug' : ''}" data-id="${b.id}" data-date="${b.date}" style="top:${top}px;height:${h}px;background:${PEOPLE[b.person].hex}">${txt}${edges}</div>`;
 }
-
-function scheduleHTML() {
-  const title = weekView ? weekTitle() : dayLabel(viewDay);
-  let h = `<div class="top sched-top"><div class="row" style="gap:4px">
-      <button class="navbtn" data-act="nav" data-d="-1" aria-label="Previous">‹</button>
-      <h1 style="font-size:24px;min-width:0">${esc(title)}</h1>
-      <button class="navbtn" data-act="nav" data-d="1" aria-label="Next">›</button></div>
-    <div class="seg"><button data-act="view" data-v="day" class="${weekView ? '' : 'on'}">Day</button>
-    <button data-act="view" data-v="week" class="${weekView ? 'on' : ''}">Week</button></div></div>`;
-  return h + (weekView ? weekHTML() : dayHTML());
+function busyHTML(b, pxh, compact) {
+  const top = b.start / 60 * pxh, h = (b.end - b.start) / 60 * pxh - 2;
+  return `<div class="busy" style="top:${top}px;height:${h}px" title="${esc(PEOPLE[b.person].name)} busy">${compact ? '' : `<b>${PEOPLE[b.person].name} busy</b>${esc(b.src)} · alerts go to the next person`}</div>`;
 }
-
-/* ---------- Day view ---------- */
-function layoutCols(bs) {
-  const sorted = bs.slice().sort((a, b) => a.start - b.start || b.end - a.end);
-  const out = new Map(); let cluster = [], clusterEnd = -1;
-  const flush = () => {
-    const cols = [];
-    cluster.forEach(b => {
-      let c = cols.findIndex(end => end <= b.start);
-      if (c < 0) { c = cols.length; cols.push(0); }
-      cols[c] = b.end; out.set(b.id, { col: c });
-    });
-    cluster.forEach(b => out.get(b.id).n = cols.length);
-    cluster = [];
-  };
-  sorted.forEach(b => { if (b.start >= clusterEnd) { flush(); clusterEnd = b.end; } else clusterEnd = Math.max(clusterEnd, b.end); cluster.push(b); });
-  flush();
-  return out;
+function dayGrid() {
+  const d = sched.date, list = blocksOn(d).length ? blocksOn(d) : suggestionsFor(d);
+  const hours = Array.from({ length: 13 }, (_, i) => i * 2).map(h => `<div class="hr" style="top:${h * PXH_DAY}px">${h === 24 ? '' : fmt(h * 60, true) + (h < 12 ? 'a' : 'p')}</div>`).join('');
+  const now = d === today() ? `<div class="nowline" style="top:${nowMin() / 60 * PXH_DAY}px"></div>` : '';
+  return `<div class="tl" id="tl"><div class="tl-inner" style="height:${24 * PXH_DAY}px">${hours}
+    <div class="lane" data-date="${d}" data-pxh="${PXH_DAY}">${list.map(b => blockHTML(b, PXH_DAY)).join('')}${busyOn(d).map(b => busyHTML(b, PXH_DAY)).join('')}</div>${now}</div></div>`;
 }
-function blockHTML(b, pos) {
-  const top = b.start * PX_PER_MIN, ht = Math.max(18, (b.end - b.start) * PX_PER_MIN);
-  const w = 100 / pos.n, l = pos.col * w;
-  const label = b.sugg ? `${esc(fullNames(b.people))}?` : b.people.length ? esc(fullNames(b.people)) : 'Who?';
-  return `<div class="blk ${blockClass(b)}" data-id="${esc(b.id)}" style="top:${top}px;height:${ht}px;left:calc(${l}% + 4px);width:calc(${w}% - 8px)">
-    <div class="h top" data-edge="start"></div>
-    ${label}<div class="t tt">${fmtMin(b.start)} to ${fmtEnd(b.end)}</div>
-    ${b.sugg ? `<div class="t">${b.dflt ? `no one confirmed, so ${esc(fullNames(coreIds()))} both get alerts` : 'suggested from past weeks'} · double-tap to confirm</div>${awayOn(b.date).filter(x => b.people.includes(x.person) && x.start < b.end && b.start < x.end).map(x => `<div class="t"><b>${esc(nameOf(x.person))} is busy ${fmtMin(x.start)} to ${fmtEnd(x.end)}</b></div>`).join('')}${b.dflt ? '' : `<button class="x" data-act="sugg-no" data-id="${esc(b.id)}" aria-label="Dismiss suggestion">✕</button>`}` : ''}
-    <div class="h bot" data-edge="end"></div></div>`;
+function weekGrid() {
+  const m = mondayOf(sched.date);
+  const cols = Array.from({ length: 7 }, (_, i) => addDays(m, i)).map(d => {
+    const list = blocksOn(d).length ? blocksOn(d) : suggestionsFor(d);
+    const nd = new Date(d + 'T12:00:00');
+    return `<div class="wc"><button class="wd" data-act="openDay" data-date="${d}" style="width:100%">${nd.toLocaleDateString([], { weekday: 'narrow' })}<b class="${d === today() ? 'today' : ''}">${nd.getDate()}</b></button>
+      <div class="wl lane" data-date="${d}" data-pxh="${PXH_WEEK}" style="height:${24 * PXH_WEEK}px">${list.map(b => blockHTML(b, PXH_WEEK, true)).join('')}${busyOn(d).map(b => busyHTML(b, PXH_WEEK, true)).join('')}
+      ${d === today() ? `<div class="nowline" style="left:0;top:${nowMin() / 60 * PXH_WEEK}px"></div>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="week">${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded days are suggestions: double-tap to confirm.</div>`;
 }
-function dayHTML() {
-  const sugg = fadedOn(viewDay);
-  const all = [...blocksOn(viewDay), ...sugg];
-  const pos = layoutCols(all);
-  let h = `<div class="muted small">Tap a shift to change who's on it. Drag the bar on a shift's edge to stretch it. <b>Faded shifts</b> aren't confirmed yet: <b>double-tap</b> to confirm. If no one is confirmed for a time, Pip alerts both ${esc(fullNames(coreIds()))}.</div>
-    <div class="row" style="margin-top:10px;gap:8px">
-      <button class="btn quiet tool" data-act="away" data-date="${viewDay}">✕ Someone can't</button>
-      <button class="btn quiet tool" data-act="repeat-day">↻ Same every day</button>
-    </div>
-`;
-  h += `<div class="tl" id="tl"><div class="hours">${Array.from({ length: 24 }, (_, i) => `<div>${fmtMin(i * 60)}</div>`).join('')}</div>
-    <div class="grid" id="grid" style="height:${1440 * PX_PER_MIN}px">
-      ${all.map(b => blockHTML(b, pos.get(b.id))).join('')}
-      ${awayOn(viewDay).map(a => { const cov = coveredBy(a); return `<div class="away${cov.length ? ' covered' : ''}" style="top:${a.start * PX_PER_MIN}px;height:${(a.end - a.start) * PX_PER_MIN}px"><span class="notpill"><i>!</i>${esc(nameOf(a.person))} unavailable${a.source ? ` (${esc(a.source.split(' ')[0])})` : ''}</span></div>`; }).join('')}
-      ${viewDay === today() ? `<div class="nowline" style="top:${nowMin() * PX_PER_MIN}px"></div>` : ''}
-    </div></div>`;
-  return h;
-}
-
-function wireSchedule(keepScroll) {
-  if (weekView) return wireWeek(keepScroll);
-  const grid = $('#grid');
-  if (!grid) return;
+function afterSchedule(keep) {
   const tl = $('#tl');
-  requestAnimationFrame(() => { tl.scrollTop = keepScroll != null ? keepScroll : Math.max(0, (viewDay === today() ? nowMin() : 420) * PX_PER_MIN - 120); });
-  const minAt = y => Math.max(0, Math.min(1440, Math.round(y / PX_PER_MIN / SNAP) * SNAP));
-  const yIn = e => e.clientY - grid.getBoundingClientRect().top;
-
-  grid.querySelectorAll('.blk:not(.sugg) .h').forEach(hd => {
-    hd.addEventListener('pointerdown', e => {
-      e.stopPropagation(); e.preventDefault();
-      const el = hd.closest('.blk'), b = S.blocks.find(x => x.id === el.dataset.id), edge = hd.dataset.edge;
-      hd.setPointerCapture(e.pointerId);
-      const move = ev => {
-        const m = minAt(yIn(ev));
-        if (edge === 'start') b.start = Math.min(m, b.end - SNAP); else b.end = Math.max(m, b.start + SNAP);
-        el.style.top = b.start * PX_PER_MIN + 'px'; el.style.height = (b.end - b.start) * PX_PER_MIN + 'px';
-        el.querySelector('.tt').textContent = `${fmtMin(b.start)} to ${fmtEnd(b.end)}`;
-      };
-      const up = () => { hd.removeEventListener('pointermove', move); save(); render(); };
-      hd.addEventListener('pointermove', move);
-      hd.addEventListener('pointerup', up, { once: true });
-      hd.addEventListener('pointercancel', up, { once: true });
-    });
-  });
-
-  grid.addEventListener('pointerdown', e => {
-    if (e.target.closest('.x')) return;
-    const blk = e.target.closest('.blk');
-    const startY = yIn(e), sx = e.clientX, sy = e.clientY;
-    let draft = null, moved = false;
-    const move = ev => {
-      if (Math.abs(ev.clientY - sy) > 6 || Math.abs(ev.clientX - sx) > 6) moved = true;
-      if (blk || e.pointerType !== 'mouse' || !moved) return;
-      const a = minAt(Math.min(startY, yIn(ev))), z = minAt(Math.max(startY, yIn(ev)));
-      if (!draft) { draft = document.createElement('div'); draft.className = 'blk draft'; draft.style.left = '4px'; draft.style.right = '4px'; grid.appendChild(draft); }
-      draft.style.top = a * PX_PER_MIN + 'px'; draft.style.height = Math.max(SNAP, z - a) * PX_PER_MIN + 'px';
-      draft.textContent = `${fmtMin(a)} to ${fmtEnd(Math.max(z, a + SNAP))}`;
-      draft.dataset.a = a; draft.dataset.z = Math.max(z, a + SNAP);
-    };
-    const up = () => {
-      grid.removeEventListener('pointermove', move);
-      if (blk && !moved) {
-        const id = blk.dataset.id;
-        if (blk.classList.contains('sugg')) {
-          return tapOrDouble(id, () => { const s = findSugg(id); if (!s) return; confirmSugg(s); save(); openBlock(S.blocks[S.blocks.length - 1].id); }, () => {
-            const s = findSugg(id); if (!s) return;
-            confirmSugg(s); save(); render(); toast(`Confirmed: ${namesOf(s.people)}, ${fmtMin(s.start)} to ${fmtEnd(s.end)}.`);
-          });
-        }
-        return openBlock(id);
-      }
-      if (blk) return;
-      if (draft) return newShift(+draft.dataset.a, +draft.dataset.z);
-      if (!moved) { const a = Math.floor(startY / PX_PER_MIN / 60) * 60; newShift(a, Math.min(1440, a + 60)); }
-    };
-    grid.addEventListener('pointermove', move);
-    grid.addEventListener('pointerup', up, { once: true });
+  if (tl) tl.scrollTop = keep != null ? keep : Math.max(0, (sched.date === today() ? nowMin() / 60 - 2 : 6) * PXH_DAY);
+  $$('.lane').forEach(lane => {
+    lane.addEventListener('pointerdown', onLaneDown);
+    lane.addEventListener('click', onLaneClick);
   });
 }
-
-function newShift(start, end) {
-  const b = { id: uid(), date: viewDay, start, end, people: [], isNew: true };
-  S.blocks.push(b); render(); openBlock(b.id);
-}
-
-function openBlock(id) {
-  const b = S.blocks.find(x => x.id === id);
-  if (!b) return;
-  const step = (edge, d) => `<button class="btn quiet" style="width:44px;min-height:44px;padding:0;display:inline-block" data-act="nudge" data-id="${b.id}" data-edge="${edge}" data-d="${d}">${d > 0 ? '+' : '−'}</button>`;
-  sheet(`<h2>Who's on duty?</h2>
-    <p class="muted">${esc(dayLabel(b.date))}. Pick one or more. If two people share a shift, alerts go to both.</p>
-    <div class="picks">${S.people.map(p => `<button data-act="pick" data-id="${b.id}" data-p="${p.id}" class="${b.people.includes(p.id) ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
-    <div class="row"><span>Starts <b>${fmtMin(b.start)}</b></span><span>${step('start', -SNAP)} ${step('start', SNAP)}</span></div>
-    <div class="row" style="margin-top:8px"><span>Ends <b>${fmtEnd(b.end)}</b></span><span>${step('end', -SNAP)} ${step('end', SNAP)}</span></div>
-    <button class="btn primary" data-act="block-done" data-id="${b.id}" style="margin-top:16px">Done</button>
-    <button class="btn quiet" data-act="block-del" data-id="${b.id}">${b.isNew ? 'Cancel' : 'Delete shift'}</button>`, () => cleanupNew());
-}
-function cleanupNew() {
-  S.blocks = S.blocks.filter(b => !(b.isNew && !b.people.length));
-  S.blocks.forEach(b => delete b.isNew);
-  save(); render();
-}
-
-/* ---------- Week view ---------- */
-const PERIODS = [['Night', 0, 420], ['Morning', 420, 720], ['Afternoon', 720, 1020], ['Evening', 1020, 1320], ['Late', 1320, 1440]];
-function weekTitle() {
-  const n = dayDiff(mondayOf(today()), viewWeek) / 7;
-  if (n === 0) return 'This week';
-  if (n === 1) return 'Next week';
-  if (n === -1) return 'Last week';
-  return 'Week of ' + new Date(viewWeek + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
-}
-function cellInfo(date, a, z) {
-  const mid = Math.floor((a + z) / 2);
-  const who = scheduledAt(date, mid);
-  const outs = [...new Set(awayOn(date).filter(x => x.start < z && a < x.end).map(x => x.person))];
-  const partial = !who.length && blocksOn(date).some(b => b.start < z && a < b.end);
-  const sugg = who.length ? null : suggestionsOn(date).find(s => s.start < z && a < s.end);
-  return { who, outs, sugg, partial };
-}
-const WPX = 30 / 60; // week view: 30 px per hour
-function weekHTML() {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(viewWeek, i));
-  const t = today();
-  const allSugg = days.flatMap(d => fadedOn(d)).filter(s => dayDiff(t, s.date) >= 0);
-  const H = 1440 * WPX;
-  let h = `<div class="muted small">Tap a shift to change who's on it. <b>Faded shifts</b> aren't confirmed yet: <b>double-tap</b> to confirm.</div>
-    <div class="wk" id="wk">
-      <div class="wk-head"><div></div>${days.map(d => `<button class="wh${d === t ? ' today' : ''}" data-act="goday" data-date="${d}">${shortDay(d)}<br><b>${new Date(d + 'T12:00:00').getDate()}</b></button>`).join('')}</div>
-      <div class="wk-body" id="wkBody">
-        <div class="wk-hours">${Array.from({ length: 24 }, (_, i) => `<div style="height:${60 * WPX}px">${i % 3 === 0 ? fmtMin(i * 60).replace(' ', '') : ''}</div>`).join('')}</div>
-        ${days.map(d => {
-          const bs = [...blocksOn(d), ...fadedOn(d)];
-          const pos = layoutCols(bs);
-          return `<div class="wk-col${dayDiff(t, d) < 0 ? ' past' : ''}" data-date="${d}" style="height:${H}px">
-            ${bs.map(b => { const p = pos.get(b.id), w = 100 / p.n;
-              return `<div class="wb ${blockClass(b)}" data-id="${esc(b.id)}" style="top:${b.start * WPX}px;height:${Math.max(10, (b.end - b.start) * WPX)}px;left:calc(${p.col * w}% + 1px);width:calc(${w}% - 2px)">${esc(fullNames(b.people))}${b.sugg ? '?' : ''}</div>`; }).join('')}
-            ${awayOn(d).map(a => `<div class="wa${coveredBy(a).length ? ' covered' : ''}" style="top:${a.start * WPX}px;height:${(a.end - a.start) * WPX}px" title="${esc(nameOf(a.person))} unavailable"><span class="notpill"><i>!</i>${esc(nameOf(a.person))}</span></div>`).join('')}
-            ${d === t ? `<div class="nowline" style="top:${nowMin() * WPX}px"></div>` : ''}
-          </div>`;
-        }).join('')}
-      </div>
-    </div>
-    <div class="legend small"><span><span class="swatch sugg"></span>Faded = not confirmed yet. If no one is confirmed, Pip alerts both ${esc(fullNames(coreIds()))}.</span>
-      <span><span class="notpill"><i>!</i>Mom</span> Mom is unavailable then. It fades once someone else is on duty.</span></div>
-    ${allSugg.length ? `<button class="btn quiet tool" data-act="accept-week">✓ Confirm all ${allSugg.length} faded shifts this week</button>` : ''}
-    <button class="btn quiet tool" data-act="repeat-week" style="margin-top:8px">↻ Copy this week to next week</button>`;
-  return h;
-}
-function wireWeek(keepScroll) {
-  const body = $('#wkBody'); if (!body) return;
-  requestAnimationFrame(() => { body.scrollTop = keepScroll != null ? keepScroll : 6 * 60 * WPX; });
-  body.addEventListener('click', e => {
-    const wb = e.target.closest('.wb'), col = e.target.closest('.wk-col');
-    if (!col) return;
-    const date = col.dataset.date;
-    if (wb) {
-      const id = wb.dataset.id;
-      if (wb.classList.contains('sugg')) {
-        return tapOrDouble(id, () => { const s = findSugg(id); if (!s) return; viewDay = date; confirmSugg(s); save(); openBlock(S.blocks[S.blocks.length - 1].id); }, () => {
-          const s = findSugg(id); if (!s) return;
-          confirmSugg(s); save(); render(); toast(`Confirmed: ${namesOf(s.people)}, ${shortDay(date)} ${fmtMin(s.start)} to ${fmtEnd(s.end)}.`);
-        });
-      }
-      return openBlock(id);
+/* tap / double-tap */
+let lastTap = { id: null, t: 0 }, tapTimer = null;
+function onLaneClick(e) {
+  if (dragJustEnded) return;
+  const lane = e.currentTarget, blk = e.target.closest('.blk'), d = lane.dataset.date, pxh = +lane.dataset.pxh;
+  if (e.target.closest('.busy')) { const b = busyOn(d)[0]; toast(`From ${b ? b.src : 'your calendar'}. Alerts skip that person while they're busy.`); return; }
+  if (blk) {
+    const id = blk.dataset.id, now = Date.now();
+    if (blk.classList.contains('sug')) {
+      if (lastTap.id === id && now - lastTap.t < 400) { clearTimeout(tapTimer); confirmSuggestions(d, id); lastTap = { id: null, t: 0 }; return; }
+      lastTap = { id, t: now };
+      clearTimeout(tapTimer); tapTimer = setTimeout(() => toast('Suggested from past weeks. Double-tap to confirm.'), 420);
+      return;
     }
-    const y = e.clientY - col.getBoundingClientRect().top;
-    const a = Math.floor(y / WPX / 60) * 60;
-    viewDay = date;
-    newShift(a, Math.min(1440, a + 60));
+    if (pxh === PXH_WEEK) { sched.date = d; sched.view = 'day'; render(); return; }
+    editShift(S.blocks.find(b => b.id === id));
+    return;
+  }
+  if (pxh === PXH_WEEK) { sched.date = d; sched.view = 'day'; render(); return; }
+  const r = lane.getBoundingClientRect(), m = Math.floor((e.clientY - r.top) / pxh * 60 / 60) * 60;
+  editShift(null, d, Math.max(0, Math.min(1380, m)));
+}
+function confirmSuggestions(d, id) {
+  const sugs = suggestionsFor(d), one = sugs.find(s => s.id === id);
+  // confirming one suggestion confirms that day's plan, so the day never has blank time
+  sugs.forEach(s => S.blocks.push({ id: uid(), date: d, start: s.start, end: s.end, person: s.person }));
+  save(); render();
+  toast(`Confirmed ${dayLabel(d)}${one ? ` (${PEOPLE[one.person].name} ${fmt(one.start)} to ${fmtEnd(one.end)} and the rest of the day)` : ''}.`);
+}
+/* drag edges: the neighboring shift's edge follows and snaps */
+let drag = null, dragJustEnded = false;
+function onLaneDown(e) {
+  const edge = e.target.closest('.edge'); if (!edge) return;
+  e.preventDefault(); e.stopPropagation();
+  const blkEl = edge.closest('.blk'), lane = e.currentTarget, b = S.blocks.find(x => x.id === blkEl.dataset.id); if (!b) return;
+  const which = edge.dataset.edge, list = blocksOn(b.date);
+  const neighbor = which === 'end' ? list.find(x => x.start === b.end && x.id !== b.id) : list.find(x => x.end === b.start && x.id !== b.id);
+  const after = list.find(x => x.start >= b.end && x.id !== b.id), before = [...list].reverse().find(x => x.end <= b.start && x.id !== b.id);
+  drag = { b, which, neighbor, lane, pxh: +lane.dataset.pxh, y0: e.clientY, orig: b[which], nOrig: neighbor ? neighbor[which === 'end' ? 'start' : 'end'] : null,
+    min: which === 'end' ? b.start + SNAP : (before && !neighbor ? before.end : neighbor ? neighbor.start + SNAP : 0),
+    max: which === 'end' ? (neighbor ? neighbor.end - SNAP : after ? after.start : 1440) : b.end - SNAP, el: blkEl, nEl: neighbor && lane.querySelector(`[data-id="${neighbor.id}"]`) };
+  blkEl.classList.add('dragging');
+  edge.setPointerCapture(e.pointerId);
+  edge.addEventListener('pointermove', onDragMove);
+  edge.addEventListener('pointerup', onDragEnd, { once: true });
+  edge.addEventListener('pointercancel', onDragEnd, { once: true });
+}
+function onDragMove(e) {
+  if (!drag) return;
+  const dm = (e.clientY - drag.y0) / drag.pxh * 60;
+  let v = Math.round((drag.orig + dm) / SNAP) * SNAP;
+  v = Math.max(drag.min, Math.min(drag.max, v));
+  drag.b[drag.which] = v;
+  if (drag.neighbor) drag.neighbor[drag.which === 'end' ? 'start' : 'end'] = v;
+  const place = (el, x) => { if (!el) return; el.style.top = x.start / 60 * drag.pxh + 'px'; el.style.height = (x.end - x.start) / 60 * drag.pxh - 2 + 'px'; };
+  place(drag.el, drag.b); place(drag.nEl, drag.neighbor || {});
+  let tip = drag.lane.querySelector('.snaptip');
+  if (!tip) { tip = document.createElement('div'); tip.className = 'snaptip'; drag.lane.appendChild(tip); }
+  tip.textContent = fmt(v) + (drag.neighbor ? ' · ' + PEOPLE[drag.neighbor.person].name + ' follows' : '');
+  tip.style.top = Math.max(0, v / 60 * drag.pxh - 24) + 'px';
+  if (drag.pxh === PXH_WEEK) { tip.style.right = 'auto'; tip.style.left = '0'; tip.style.whiteSpace = 'nowrap'; }
+}
+function onDragEnd() {
+  if (!drag) return;
+  const changed = drag.b[drag.which] !== drag.orig;
+  drag = null; dragJustEnded = true; setTimeout(() => (dragJustEnded = false), 50);
+  save(); render();
+  if (changed) toast('Shift updated. The next shift snapped to match.');
+}
+function editShift(b, d, startMin) {
+  const isNew = !b;
+  const draft = b ? { ...b } : { date: d || sched.date, start: startMin ?? 9 * 60, end: Math.min(1440, (startMin ?? 9 * 60) + 120), person: S.me };
+  const draw = () => {
+    $('#sheetCard').innerHTML = `<h2>${isNew ? 'Add a shift' : 'Edit shift'}</h2><div class="meta">${dayLabel(draft.date, true)}. If shifts overlap, the new one wins.</div>
+      <div class="pick">${S.order.map(p => `<button class="${draft.person === p ? 'on' : ''}" data-p="${p}">${PEOPLE[p].name}</button>`).join('')}</div>
+      <div class="stepper"><span>Starts ${fmt(draft.start)}</span><div><button data-s="-1">−</button><button data-s="1">+</button></div></div>
+      <div class="stepper"><span>Ends ${fmtEnd(draft.end)}</span><div><button data-e="-1">−</button><button data-e="1">+</button></div></div>
+      <button class="btn primary" data-save>Save</button>${isNew ? '' : '<button class="btn soft" data-del>Remove this shift</button>'}<button class="btn soft" data-close>Cancel</button>`;
+  };
+  openSheet(draw, e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.p) draft.person = t.dataset.p;
+    if (t.dataset.s) draft.start = Math.max(0, Math.min(draft.end - SNAP, draft.start + 30 * t.dataset.s));
+    if (t.dataset.e) draft.end = Math.min(1440, Math.max(draft.start + SNAP, draft.end + 30 * t.dataset.e));
+    if (t.hasAttribute('data-save')) {
+      // carve the new shift out of anything it overlaps, so a day never has two people on at once
+      const others = S.blocks.filter(x => x.date === draft.date && (!b || x.id !== b.id));
+      const keep = [];
+      others.forEach(x => {
+        if (x.end <= draft.start || x.start >= draft.end) return keep.push(x);
+        if (x.start < draft.start) keep.push({ ...x, end: draft.start });
+        if (x.end > draft.end) keep.push({ ...x, id: uid(), start: draft.end });
+      });
+      S.blocks = S.blocks.filter(x => x.date !== draft.date).concat(keep, [{ ...draft, id: b ? b.id : uid() }]);
+      closeSheet(); save(); render(); toast('Saved.'); return;
+    }
+    if (t.hasAttribute('data-del')) { S.blocks = S.blocks.filter(x => x.id !== b.id); closeSheet(); save(); render(); toast('Shift removed.'); return; }
+    if (t.hasAttribute('data-close')) { closeSheet(); return; }
+    draw();
   });
-}
-let cellDraft = null;
-function openCell(date, P) {
-  const [label, a, z] = P;
-  if (!cellDraft || cellDraft.date !== date || cellDraft.a !== a) {
-    const c = cellInfo(date, a, z);
-    cellDraft = { date, a, z, label, who: c.who.length ? c.who : [], outs: c.outs };
-  }
-  const d = cellDraft;
-  const c = cellInfo(date, a, z);
-  sheet(`<h2>${esc(dayLabel(date))}, ${label.toLowerCase()}</h2>
-    <p class="muted" style="margin-top:0">${fmtMin(a)} to ${fmtEnd(z)}</p>
-    ${c.sugg ? `<div class="note small">Pip suggests <b>${esc(namesOf(c.sugg.people))}</b> (covered this time on ${c.sugg.seen} recent days). <button class="link" data-act="cell-sugg">Use it</button></div>` : ''}
-    <div class="label">On duty</div>
-    <div class="picks">${S.people.map(p => `<button data-act="cell-who" data-p="${p.id}" class="${d.who.includes(p.id) ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
-    <div class="label">Can't do it</div>
-    <div class="picks">${S.people.map(p => `<button data-act="cell-out" data-p="${p.id}" class="not ${d.outs.includes(p.id) ? 'on' : ''}">Not ${esc(p.name)}</button>`).join('')}</div>
-    <button class="btn primary" data-act="cell-save">Save</button>
-    <button class="btn quiet" data-act="cell-clear">Clear this time</button>`, () => { cellDraft = null; });
-}
-
-/* ---------- "Not Mom" quick unavailability ---------- */
-let awayDraft = null;
-function openAway(date) {
-  const t = today();
-  date = date || t;
-  if (!awayDraft) {
-    const m = date === t ? Math.floor(nowMin() / SNAP) * SNAP : 540;
-    awayDraft = { date, who: [S.me], start: m, end: Math.min(1440, m + 120) };
-  }
-  const d = awayDraft;
-  const quick = date === t ? [['Next hour', 60], ['Next 2 hrs', 120], ['Rest of today', 'rest']] : [['Morning', [420, 720]], ['Afternoon', [720, 1020]], ['Evening', [1020, 1320]], ['All day', [0, 1440]]];
-  const step = (edge, dd) => `<button class="btn quiet" style="width:44px;min-height:44px;padding:0;display:inline-block" data-act="away-nudge" data-edge="${edge}" data-d="${dd}">${dd > 0 ? '+' : '−'}</button>`;
-  const list = awayOn(date);
-  sheet(`<h2>Who can't be on duty?</h2>
-    <p class="muted" style="margin-top:0">${esc(dayLabel(date))}. Pip won't alert them then, and passes alerts to whoever is free.</p>
-    <div class="picks">${S.people.filter(p => p.core).map(p => `<button data-act="away-who" data-p="${p.id}" class="not ${d.who.includes(p.id) ? 'on' : ''}">Not ${esc(p.name)}</button>`).join('')}</div>
-    <div class="label">When</div>
-    <div class="picks">${quick.map(([l, v]) => `<button data-act="away-quick" data-v="${Array.isArray(v) ? v.join(',') : v}">${l}</button>`).join('')}</div>
-    <div class="row"><span>From <b>${fmtMin(d.start)}</b></span><span>${step('start', -SNAP)} ${step('start', SNAP)}</span></div>
-    <div class="row" style="margin-top:8px"><span>Until <b>${fmtEnd(d.end)}</b></span><span>${step('end', -SNAP)} ${step('end', SNAP)}</span></div>
-    ${list.length ? `<div class="label" style="margin-top:16px">Already marked</div>${list.map(x => { const gone = (d.remove || []).includes(x.id); return `<div class="row" style="min-height:44px"><span style="${gone ? 'text-decoration:line-through;opacity:.6' : ''}">Not ${esc(nameOf(x.person))}, ${fmtMin(x.start)} to ${fmtEnd(x.end)}${x.source ? ` <span class="small muted">(${esc(x.source)})</span>` : ''}</span>${x.source ? '' : `<button class="link" data-act="away-del" data-id="${x.id}">${gone ? 'Undo' : 'Remove'}</button>`}</div>`; }).join('')}` : ''}
-    <button class="btn primary" data-act="away-save" style="margin-top:16px">Save</button>
-    <p class="small muted">Tip: connect Google or Apple Calendar in Settings, and events you mark as a "Pip conflict" show up here on their own.</p>
-    <button class="btn quiet" data-act="close" style="margin-top:8px">Cancel</button>`, () => { awayDraft = null; });
 }
 
 /* ---------- Team ---------- */
-function teamHTML() {
-  const colors = ['#dfe3f6', '#d6ebff', '#efe7e1', '#e8f0e4', '#f6e8ef'];
-  return `<div class="top"><h1>Team</h1></div>
-    <p class="muted" style="margin-top:0">Backup order: if the person on duty can't come, Pip asks the next person down the list. Helpers are only asked when they're scheduled.</p>
-    <div class="card">${S.people.map((p, i) => `<div class="person">
-      <div class="av" style="background:${colors[i % colors.length]}">${esc(p.name[0] || '?')}</div>
-      <div class="grow"><div class="mid" style="font-size:17px">${i + 1}. ${esc(p.name)}${p.id === S.me ? ' (you)' : ''}</div>
-      <div class="muted small">${p.admin ? 'Admin · ' : ''}${p.core ? 'Main caregiver' : `${p.role ? esc(p.role) + ', ' : ''}helper, alerted only when scheduled`}${isAway(p.id) ? ' · not available now' : ''}</div>
-      <button class="link small" data-act="core" data-p="${p.id}" style="padding-left:0;min-height:36px">${p.core ? 'Make helper' : 'Make main caregiver'}</button></div>
-      <div class="ord"><button data-act="up" data-p="${p.id}" aria-label="Move up">↑</button><button data-act="down" data-p="${p.id}" aria-label="Move down">↓</button>
-      ${p.admin ? '' : `<button data-act="remove" data-p="${p.id}" aria-label="Remove">✕</button>`}</div></div>`).join('')}</div>
-    <div class="card"><div class="label">Invite a caregiver</div>
-      <input type="text" id="newName" placeholder="Name, for example Grandpa" maxlength="20">
-      <button class="btn primary" data-act="invite" style="margin-top:10px">Add to team</button>
-      <p class="muted small">In this prototype, adding someone is instant. In the real app they'd get an invite link and their own login.</p></div>`;
+function teamView() {
+  const rows = S.order.map((p, i) => {
+    const dk = S.dist[p];
+    return `<div class="lrow"><span class="tiny" style="width:12px;font-size:14px">${i + 1}</span><span class="av" style="background:${PEOPLE[p].hex}">${PEOPLE[p].name[0]}</span>
+      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
+      <button class="dist ${dk === 'away' ? 'away' : ''}" data-act="dist" data-p="${p}" aria-label="Distance for ${PEOPLE[p].name}"><i></i>${DIST[dk].label}</button>
+      <div style="display:flex;flex-direction:column;gap:4px"><button class="mini" data-act="up" data-p="${p}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button class="mini" data-act="down" data-p="${p}" ${i === S.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button></div></div>`;
+  }).join('');
+  const t = pickTarget([]);
+  return `<div class="top"><h1>Team</h1><button class="r" data-act="invite">+ Invite</button></div>
+  <div class="glass"><div class="tiny">Who gets the alert first</div>
+    <div class="seg wide" style="margin-top:8px"><button class="${S.mode === 'closest' ? 'on' : ''}" data-act="mode" data-m="closest">Closest</button><button class="${S.mode === 'schedule' ? 'on' : ''}" data-act="mode" data-m="schedule">On schedule</button></div>
+    <div class="small" style="margin-top:8px">${S.mode === 'closest' ? 'Closest by Bluetooth goes first. If two people are about as close, whoever is on duty gets it.' : 'Whoever is on duty goes first. If they are busy in their calendar, it goes down the list.'}</div>
+    <div class="small" style="margin-top:6px"><b style="color:var(--ink)">Right now:</b> ${t.to ? (t.to === S.me ? 'you' : PEOPLE[t.to].name) : 'everyone'}. ${esc(t.why)}</div></div>
+  <div class="glass"><div class="tiny">Backup order</div>${rows}
+    <div class="small" style="margin-top:6px">If nobody answers within 2 minutes, it goes down the list. Nan is only alerted when she's on the schedule. Tap a distance to pretend someone moved.</div></div>
+  <div class="glass"><div class="row"><svg width="34" height="28" viewBox="0 0 200 165"><path d="${SHAPE}" fill="#fff" stroke="currentColor" stroke-width="10"/></svg>
+    <div class="grow"><div class="who" style="font-size:15px">Henry's device</div><div class="meta">${S.connected ? `Connected · ${S.battery}% battery` : 'Not connected'}</div></div></div></div>`;
 }
 
 /* ---------- Settings ---------- */
-function openSettings() {
-  const st = S.settings;
-  sheet(`<h2>Settings</h2>
-    <label class="switch"><span><b>Fast demo</b><br><span class="small muted">Pip waits 5 s (not ${st.delay} s) before alerting, and passes the alert on after 20 s (not 3 min).</span></span><input type="checkbox" data-act="set-demo" ${st.demo ? 'checked' : ''}></label>
-    <label class="switch"><span><b>Poop-time tracking</b><br><span class="small muted">Off by default. When on, Pip keeps a private history of change times. Nothing leaves the family.</span></span><input type="checkbox" data-act="set-track" ${st.tracking ? 'checked' : ''}></label>
-    ${st.tracking ? `<div class="note">${S.history.length ? S.history.slice(-8).reverse().map(t => `${new Date(t).toLocaleDateString([], { weekday: 'short' })} ${fmtTime(t)}`).join('<br>') : 'No history yet. Changes are saved from now on.'}</div>` : ''}
-    <div class="label" style="margin-top:14px">Calendar conflicts</div>
-    <p class="small muted" style="margin:0 0 4px">Mark an event as a <b>Pip conflict</b> in your calendar app, and Pip shows you as not available then. Pip only sees that you're busy, never the event details.</p>
-    <label class="switch"><span>Google Calendar</span><input type="checkbox" data-act="set-cal" data-v="google" ${S.cal.google ? 'checked' : ''}></label>
-    <label class="switch"><span>Apple Calendar</span><input type="checkbox" data-act="set-cal" data-v="apple" ${S.cal.apple ? 'checked' : ''}></label>
-    <p class="small muted" style="margin-top:0">Prototype: turning one on adds a sample "Pip conflict" so you can see how it looks.</p>
-    <div class="switch"><span><b>Night colors</b></span><div class="seg">${['auto', 'on', 'off'].map(v => `<button data-act="set-night" data-v="${v}" class="${st.night === v ? 'on' : ''}">${v === 'auto' ? 'After 9 pm' : v}</button>`).join('')}</div></div>
-    <div class="label" style="margin-top:14px">Your Pip pack</div>
-    <div class="pack">
-      <div class="row"><span><b>Pip A</b> · on ${esc(S.baby)}</span><span class="chip ok">${S.pip.connected ? S.pip.battery + '%' : 'not connected'}</span></div>
-      <div class="row"><span><b>Pip B</b> · on the charger</span><span class="chip">100%</span></div>
-      <div class="row"><span><b>Pip C</b> · in the diaper bag</span><span class="chip">92%</span></div>
-      <div class="row"><span><b>Inner plates</b> · one per diaper, washable</span><span class="chip">10</span></div>
-    </div>
-    <p class="small muted" style="margin-top:6px">Pip comes in packs of 3 sensor tops and 10 inner plates, so one top can always be charging.</p>
-    <div class="note small"><b>About this prototype.</b> Henry, Mom, Dad and Nan are a pretend family. No real baby, health or personal data is used. Everything stays on this device. The Pip device is played by the "Pretend to be the Pip device" strip.</div>
-    <a class="btn secondary feedback" href="${FEEDBACK_URL}" target="_blank" rel="noopener">Give feedback (2 min)</a>
-    <a class="btn quiet" href="video/" target="_blank" rel="noopener">Watch the 2-minute demo video</a>
-    <button class="btn quiet" data-act="sim">Open device simulator</button>
-    <button class="btn quiet" data-act="reset">Reset demo data</button>
-    <button class="btn primary" data-act="close">Done</button>`);
+function settingsView() {
+  const tog = on => `<span class="tog ${on ? 'on' : ''}"></span>`;
+  const sec = (t, rows) => `<div class="tiny section-t">${t}</div><div class="glass" style="padding:2px 16px">${rows}</div>`;
+  return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
+  ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
+  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div>`)}
+  ${sec('Calendars', `<button class="sr" data-act="cal" data-c="google"><span>Google Calendar</span>${tog(S.cal.google)}</button><button class="sr" data-act="cal" data-c="apple"><span>Apple Calendar</span>${tog(S.cal.apple)}</button>`)}
+  ${sec('Night', `<div class="sr"><span>Night mode</span><div class="seg">${['auto', 'on', 'off'].map(n => `<button class="${S.night === n ? 'on' : ''}" data-act="night" data-n="${n}">${n === 'auto' ? 'After dark' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div></div>`)}
+  ${sec('Daycare', `<button class="sr" data-act="daycare"><span>Connect a daycare</span><span>${S.daycare ? 'Connected' : 'Add ›'}</span></button>`)}
+  ${sec('Try it out (pretend to be the device)', `
+    <button class="sr" data-act="sim" data-k="pee1"><span>Henry pees a little</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="pee2"><span>Henry pees more</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="gas"><span>Henry passes gas (fades)</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="poop"><span>Henry poops (sends an alert)</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="other"><span>The other person answers "I'm on it"</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="otherCant"><span>The other person taps "Can't right now"</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="button"><span>Press the device button (changed)</span><span>›</span></button>
+    <button class="sr" data-act="sim" data-k="conn"><span>${S.connected ? 'Disconnect the device' : 'Reconnect the device'}</span><span>›</span></button>`)}
+  ${sec('Help', `<button class="sr" data-act="walk"><span>Replay the walkthrough</span><span>›</span></button>
+    <a class="sr" href="${FEEDBACK_URL}" target="_blank" rel="noopener" style="text-decoration:none"><span>Give feedback (2 min)</span><span>›</span></a>
+    <button class="sr" data-act="reset"><span>Reset sample data</span><span>›</span></button>`)}
+  <div class="small" style="text-align:center;margin:14px 0">Prototype with a pretend family. Nothing leaves this browser.</div>`;
 }
 
-/* ---------- Simulator ---------- */
-function openSim() {
-  const s = sensing ? (Date.now() - sensing.start) / 1000 : 0;
-  const live = sensing ? `<div class="note"><b>${sensing.kind === 'soiled' ? 'Smell is staying high…' : 'Brief puff of gas…'}</b>
-      <div class="meter"><i style="width:${Math.min(100, s / delaySec() * 100)}%"></i></div>
-      <span class="small">Pip only alerts if the smell stays for ${delaySec()} seconds.</span></div>` : '';
-  sheet(`<h2>Simulate the Pip</h2>
-    <p class="muted small" style="margin-top:0">There's no real device here, so these buttons pretend to be the Pip on ${esc(S.baby)}'s diaper.</p>
-    ${live}
-    <div class="simgrid">
-      <button class="btn primary" data-act="sim-soiled">💩 Diaper is soiled<small>Smell stays for ${delaySec()} s, then the on-duty person is alerted</small></button>
-      <button class="btn quiet" data-act="sim-gas">💨 Brief gas only<small>Smell goes up, then back down. No alert.</small></button>
-      <button class="btn quiet" data-act="sim-button" ${S.alert ? '' : 'disabled style="opacity:.5"'}>● Press the button on the Pip<small>Same as tapping "Changed"</small></button>
-      <button class="btn quiet" data-act="${S.pip.connected ? 'sim-disc' : 'reconnect'}">${S.pip.connected ? '⚠ Pip disconnects' : '↺ Pip reconnects'}<small>${S.pip.connected ? 'What you see when Pip loses its signal' : 'Bring the signal back'}</small></button>
-      <button class="btn quiet" data-act="${S.pip.battery < 20 ? 'charge' : 'sim-batt'}">${S.pip.battery < 20 ? '🔌 Charge Pip' : '🔋 Battery gets low'}<small>Pip at ${S.pip.battery}%</small></button>
-    </div>
-    <button class="btn quiet" data-act="close" style="margin-top:14px">Close</button>`);
+/* ---------- Walkthrough ---------- */
+const W = [
+  { part: 'Welcome', h: `Meet ${APP}`, b: '[One-line promise: the right person knows when Henry needs a change, and nobody else wakes up.]', r: 'Hero: device on a diaper, phone beside it', cta: 'Start the walkthrough', first: true },
+  { part: "What's in the box", h: 'Your pack', b: '3 sensor tops (one is always charging) and 10 soft inner plates, plus the punch.', r: 'Flat lay: 3 tops, 10 plates, punch, charger' },
+  { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on Henry.' },
+  { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, r: 'Phone with the Bluetooth toggle', cta: 'Turn on' },
+  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', r: 'Close-up: thumb holding the button, light blinking blue', search: true },
+  { part: 'Sync', h: 'Connected', b: "This device is now Henry's.", r: 'Device with a steady light and a check mark', connected: true },
+  { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
+  { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces Henry.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
+  { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
+  { part: 'Put it on', h: 'Check the light', b: "Green means it's reading and Henry is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good' },
+  { coach: '#heroBox', h: "Henry's diaper", b: 'This is Henry\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
+  { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
+  { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When Henry needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
+  { part: 'Done', h: "You're all set", b: '[Short closing line.] You can replay this walkthrough any time in Settings.', r: 'Family moment: everyone asleep, one phone glowing', cta: 'Go to Home', last: true },
+];
+let wi = -1, searchTimer = null, saved = null;
+function startWalk() { wi = 0; saved = JSON.stringify(S); tab = 'home'; sub = null; render(); drawWalk(); }
+function endWalk() {
+  const done = true;
+  $('#walk').classList.add('hidden'); $('#walk').classList.remove('coach'); wi = -1;
+  if (saved) { const keepWalk = JSON.parse(saved); S = keepWalk; }
+  S.walkDone = done; S.alert = null; alertHidden = false; save(); render();
 }
-
-function simulate(kind) {
-  if (S.alert && kind === 'soiled') return toast('Pip is already alerting.');
-  if (!S.pip.connected) return toast("Pip isn't connected, so it can't sense anything. Reconnect it first.");
-  sensing = { kind, start: Date.now() };
-  closeSheet(); render();
-  toast(kind === 'soiled' ? `Pip noticed a smell. Waiting ${delaySec()} s to be sure…` : 'Pip noticed a brief puff of gas…');
-}
-
-/* ---------- Alert logic ---------- */
-function triggerAlert() {
-  const duty = onDutyAt(nowMin());
-  const free = available();
-  const to = duty.length ? duty : (free.length ? free : coreIds());
-  S.alert = { detectedAt: Date.now(), firstTo: to.slice(), to: to.slice(), tried: to.slice(), everyone: !duty.length, from: null, deadline: Date.now() + handoffSec() * 1000 };
-  S.pip.led = true;
-  S.log.push({ t: Date.now(), ev: 'soiled', to: namesOf(to) });
-  save(); render();
-}
-function nextInLine(a) { const m = nowMin(); return allIds().find(id => !a.tried.includes(id) && !isAway(id) && (person(id).core || scheduledAt(today(), m).includes(id))); }
-function passOn(reason, byId) {
-  const a = S.alert; if (!a) return;
-  if (reason === 'cant' && a.to.length > 1) {
-    a.to = a.to.filter(id => id !== byId); save(); render(); return toast(`OK. ${namesOf(a.to)} still ${a.to.length > 1 ? 'have' : 'has'} it.`);
-  }
-  if (a.everyone && reason === 'timeout') { a.deadline = Date.now() + handoffSec() * 1000; save(); return; }
-  a.from = { names: namesOf(a.to), reason };
-  const next = nextInLine(a);
-  if (next && !a.everyone) { a.to = [next]; a.tried.push(next); }
-  else { const free = available().filter(id => id !== byId); a.to = free.length ? free : coreIds(); a.everyone = true; }
-  a.deadline = Date.now() + handoffSec() * 1000;
-  S.log.push({ t: Date.now(), ev: 'handoff', from: a.from.names, to: namesOf(a.to), reason });
-  save(); render();
-  if (reason === 'cant') toast(a.everyone ? 'No one else is next in line, so Pip is alerting everyone who is free.' : `Passed to ${namesOf(a.to)}.`);
-}
-function changed(byId) {
-  const a = S.alert; if (!a) return;
-  const t = Date.now();
-  S.lastChanged = t; S.poops.push(t);
-  if (S.settings.tracking) S.history.push(t);
-  const byName = byId ? nameOf(byId) : 'Someone';
-  if (byId && byId !== S.me) S.handled = { for: [S.me], text: `${byName} changed ${S.baby} at ${fmtTime(t)}.` };
-  else if (byId && !a.firstTo.includes(byId)) S.handled = { for: a.firstTo.slice(), text: `${byName} changed ${S.baby} at ${fmtTime(t)}.` };
-  else if (!byId) S.handled = { for: allIds(), text: `${S.baby} was changed at ${fmtTime(t)} (Pip button pressed).` };
-  S.log.push({ t, ev: 'changed', by: byName, handedOff: !!a.from });
-  S.alert = null; S.pip.led = false;
-  save(); render();
-  toast(byId && byId !== S.me ? `${byName} tapped Changed. Pip's light is off.` : "Changed. Pip's light is off and everyone's phone is updated.");
-}
-function falseAlarm() {
-  S.log.push({ t: Date.now(), ev: 'false-alarm' });
-  S.alert = null; S.pip.led = false; save(); render();
-  toast('Cleared as a false alarm. Not counted as a poop.');
-}
-
-function renderAlert() {
-  const el = $('#alert');
-  const a = S.alert;
-  const show = a && a.to.includes(S.me);
-  el.classList.toggle('hidden', !show);
-  el.classList.toggle('night', isNight());
-  if (!show) { stopChime(); return; }
-  const left = (a.deadline - Date.now()) / 1000;
-  const nextId = nextInLine(a);
-  let passTxt;
-  if (a.everyone) passTxt = 'Everyone who is free is being alerted until someone answers.';
-  else if (a.to.length > 1) passTxt = `${namesOf(a.to)} are both being alerted.`;
-  else passTxt = nextId ? `Passes to ${nameOf(nextId)} in ${mmss(left)} if no answer` : `Alerts everyone in ${mmss(left)} if no answer`;
-  const why = a.from ? `${a.from.names} ${a.from.reason === 'cant' ? "can't right now" : "didn't answer"}` : null;
-  const chip = a.everyone ? (a.from ? "Everyone's alerted" : 'No one on duty, so everyone is alerted') : a.to.length > 1 ? "You're on duty together" : "You're on duty";
-  el.innerHTML = `
-    <div class="clock">${fmtTime(Date.now())}</div>
-    <div class="icon" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div>
-    <h1>Time for a change</h1>
-    <div class="sub">${esc(S.baby)}'s diaper is soiled</div>
-    <div class="muted" style="color:inherit">detected ${ago(a.detectedAt)}</div>
-    <div class="chips"><span class="chip ok">${esc(chip)}</span>${why ? ` <span class="chip">${esc(why)}</span>` : ''}</div>
-    <div class="spacer"></div>
-    <button class="btn primary" data-act="changed">Changed</button>
-    <button class="btn secondary" data-act="cant">Can't right now</button>
-    <div class="count">${esc(passTxt)}</div>
-    <button class="link" data-act="false">False alarm</button>`;
-  startChime();
-}
-
-/* ---------- Gentle chime + vibration (browser stand-in for critical alerts) ---------- */
-let audioCtx = null;
-function chimeOnce() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    [660, 880].forEach((f, i) => {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.frequency.value = f; o.type = 'sine';
-      const t = audioCtx.currentTime + i * 0.28;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
-      o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 1);
+function drawWalk() {
+  const s = W[wi], el = $('#walk'), n = W.length;
+  clearTimeout(searchTimer);
+  el.classList.remove('hidden');
+  if (s.coach) {
+    el.classList.add('coach');
+    if (s.alert) { S.diaper = { kind: 'poop', level: 1, since: Date.now() }; S.alert = { start: Date.now(), to: S.me, why: "You're closest", declined: [], onIt: null, deadline: Date.now() + PASS_AFTER * 1000 }; }
+    else { S.diaper = { kind: 'clean', level: 0, since: Date.now() }; S.alert = null; }
+    tab = 'home'; sub = null; render();
+    requestAnimationFrame(() => {
+      const t = $(s.coach), ph = $('#phone').getBoundingClientRect();
+      const r = t ? t.getBoundingClientRect() : { top: 80, left: 20, width: ph.width - 40, height: 200 };
+      const top = r.top - ph.top - 6, h = r.height + 12;
+      const cardTop = s.above ? Math.max(16, top - 190) : top + h + 12;
+      el.innerHTML = `<div class="hole" style="left:${r.left - ph.left - 6}px;width:${r.width + 12}px;top:${top}px;height:${h}px"></div>
+        <div class="cm" style="top:${Math.min(cardTop, ph.height - 200)}px"><div class="stepn">Step ${wi + 1} of ${n}</div><b>${s.h}</b><br>${esc(s.b)}
+        <div style="display:flex;gap:8px"><button class="btn soft" style="flex:none;width:auto;padding:8px 16px;border:2px solid #D5D9E8" data-w="back">Back</button><button class="btn primary" data-w="next">Next</button></div></div>`;
     });
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-  } catch (e) { /* sound is optional */ }
+    return;
+  }
+  el.classList.remove('coach');
+  const pct = Math.round(wi / (n - 1) * 100);
+  el.innerHTML = `<div class="wtop"><span>${s.part.toUpperCase()}</span>${s.last ? '' : '<button data-w="skip">Skip</button>'}</div>
+    <div class="prog"><i style="width:${pct}%"></i></div><div class="stepn">Step ${wi + 1} of ${n}</div>
+    <div class="ph"><svg width="34" height="34" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="#8A90B0" stroke-width="1.5"/><circle cx="9" cy="10" r="2" fill="#8A90B0"/><path d="M4 18 l6 -5 l4 3 l3 -2 l4 4" fill="none" stroke="#8A90B0" stroke-width="1.5"/></svg><b>RENDER</b><span>${esc(s.r)}</span></div>
+    <div class="wh">${esc(s.h)}</div><div class="wb">${esc(s.b)}</div>
+    ${s.tip ? `<div class="tipb"><b>Tip</b> ${esc(s.tip)}</div>` : ''}
+    ${s.search ? `<div class="srch" id="srch"><span class="spin"></span>Looking for the device...</div>` : ''}
+    ${s.connected ? `<div class="glass" style="background:#fff;margin:0"><div class="between"><b>Henry's device</b><span style="color:#2F7A3E;font-weight:900">✓ ${S.battery}%</span></div></div>` : ''}
+    <div class="wfoot">${s.first ? '' : '<button class="back" data-w="back">Back</button>'}<button class="btn primary" data-w="next" ${s.search ? 'disabled style="opacity:.5"' : ''}>${s.search ? 'Searching...' : esc(s.cta || 'Next')}</button></div>`;
+  if (s.search) searchTimer = setTimeout(() => {
+    const sr = $('#srch'); if (sr) sr.innerHTML = '<span style="color:#2F7A3E;font-weight:900">✓</span> Found Henry\'s device';
+    const b = $('[data-w="next"]', el); if (b) { b.disabled = false; b.style.opacity = 1; b.textContent = 'I see it blinking'; }
+  }, 2200);
 }
-function startChime() { if (chimeTimer) return; chimeOnce(); chimeTimer = setInterval(chimeOnce, 6000); }
-function stopChime() { clearInterval(chimeTimer); chimeTimer = null; }
+$('#walk').addEventListener('click', e => {
+  const t = e.target.closest('[data-w]'); if (!t || t.disabled) return;
+  const w = t.dataset.w;
+  if (w === 'skip') return endWalk();
+  if (w === 'back') { wi = Math.max(0, wi - 1); return drawWalk(); }
+  if (w === 'next') { if (wi >= W.length - 1) return endWalk(); wi++; drawWalk(); }
+});
 
-/* ---------- Sheet + toast ---------- */
-let onSheetClose = null;
-function sheet(html, onClose) { $('#sheetCard').innerHTML = html; $('#sheet').classList.remove('hidden'); onSheetClose = onClose || null; }
-function closeSheet() { $('#sheet').classList.add('hidden'); const f = onSheetClose; onSheetClose = null; if (f) f(); }
+/* ---------- Sheet, toast ---------- */
+let sheetHandler = null;
+function openSheet(draw, handler) { draw(); $('#sheet').classList.remove('hidden'); sheetHandler = handler; }
+function closeSheet() { $('#sheet').classList.add('hidden'); sheetHandler = null; }
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') return closeSheet(); if (sheetHandler) sheetHandler(e); });
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add('hidden'), 3200); }
 
-/* ---------- Events ---------- */
+/* ---------- Actions ---------- */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-act], .tab');
-  if (!t) return;
-  if (t.classList.contains('tab')) { tab = t.dataset.tab; closeSheet(); render(); $('#screen').scrollTop = 0; return; }
-  const act = t.dataset.act, id = t.dataset.id;
-  const blk = id && S.blocks.find(b => b.id === id);
-  switch (act) {
-    case 'as-changed': changed(id); break;
-    case 'as-cant': passOn('cant', id); break;
-    case 'tab': tab = t.dataset.tab; render(); break;
-    case 'intro-ok': S.introSeen = true; save(); render(); break;
-    case 'handled-ok': S.handled.for = S.handled.for.filter(x => x !== S.me); if (!S.handled.for.length) S.handled = null; save(); render(); break;
-    case 'settings': openSettings(); break;
-    case 'close': closeSheet(); break;
-    case 'view': weekView = t.dataset.v === 'week'; if (weekView) viewWeek = mondayOf(viewDay); render(); break;
-    case 'nav': {
-      const d = +t.dataset.d;
-      if (weekView) viewWeek = addDays(viewWeek, 7 * d); else viewDay = addDays(viewDay, d);
-      render(); break;
-    }
-    case 'goday': viewDay = t.dataset.date; weekView = false; render(); break;
-    case 'repeat-day': {
-      const src = blocksOn(viewDay);
-      for (let i = 1; i <= 6; i++) {
-        const d = addDays(viewDay, i);
-        S.blocks = S.blocks.filter(b => b.date !== d);
-        src.forEach(b => S.blocks.push({ ...b, id: uid(), date: d }));
-      }
-      save(); render(); toast(`Copied ${dayLabel(viewDay).toLowerCase()} to the next 6 days.`); break;
-    }
-    case 'accept-day': fadedOn(viewDay).forEach(confirmSugg); save(); render(); toast('All faded shifts confirmed.'); break;
-    case 'accept-week': for (let i = 0; i < 7; i++) { const d = addDays(viewWeek, i); if (dayDiff(today(), d) >= 0) fadedOn(d).forEach(confirmSugg); } save(); render(); toast('All faded shifts this week confirmed.'); break;
-    case 'repeat-week': {
-      for (let i = 0; i < 7; i++) {
-        const src = addDays(viewWeek, i), dst = addDays(viewWeek, i + 7);
-        S.blocks = S.blocks.filter(b => b.date !== dst);
-        blocksOn(src).forEach(b => S.blocks.push({ ...b, id: uid(), date: dst }));
-      }
-      save(); render(); toast('Copied this week to next week.'); break;
-    }
-    case 'sugg-no': { const s = findSugg(id); if (s) S.dismissed.push(s.key); save(); render(); toast('Suggestion dismissed.'); break; }
-    case 'pick': { const p = t.dataset.p; blk.people = blk.people.includes(p) ? blk.people.filter(x => x !== p) : [...blk.people, p]; save(); render(); openBlock(id); break; }
-    case 'nudge': { const d = +t.dataset.d; if (t.dataset.edge === 'start') blk.start = Math.max(0, Math.min(blk.end - SNAP, blk.start + d)); else blk.end = Math.min(1440, Math.max(blk.start + SNAP, blk.end + d)); save(); render(); openBlock(id); break; }
-    case 'block-done': if (!blk.people.length) { toast('Pick who is on duty first.'); break; } delete blk.isNew; closeSheet(); break;
-    case 'block-del': S.blocks = S.blocks.filter(b => b.id !== id); closeSheet(); break;
-    case 'cell-who': case 'cell-out': {
-      const p = t.dataset.p, list = act === 'cell-who' ? 'who' : 'outs';
-      cellDraft[list] = cellDraft[list].includes(p) ? cellDraft[list].filter(x => x !== p) : [...cellDraft[list], p];
-      if (act === 'cell-out' && cellDraft.outs.includes(p)) cellDraft.who = cellDraft.who.filter(x => x !== p);
-      if (act === 'cell-who' && cellDraft.who.includes(p)) cellDraft.outs = cellDraft.outs.filter(x => x !== p);
-      openCell(cellDraft.date, PERIODS.find(x => x[1] === cellDraft.a)); break;
-    }
-    case 'cell-sugg': { const c = cellInfo(cellDraft.date, cellDraft.a, cellDraft.z); if (c.sugg) cellDraft.who = c.sugg.people.slice(); openCell(cellDraft.date, PERIODS.find(x => x[1] === cellDraft.a)); break; }
-    case 'cell-save': case 'cell-clear': {
-      const d = cellDraft, clear = act === 'cell-clear';
-      setRange(d.date, d.a, d.z, clear ? [] : d.who);
-      S.away = S.away.filter(x => !(x.date === d.date && x.start < d.z && d.a < x.end && (clear || !d.outs.includes(x.person))));
-      if (!clear) d.outs.filter(p => !S.away.some(x => x.date === d.date && x.person === p && x.start <= d.a && d.z <= x.end)).forEach(p => S.away.push({ id: uid(), date: d.date, start: d.a, end: d.z, person: p }));
-      if (clear) S.dismissed.push(...suggestionsOn(d.date).filter(s => s.start < d.z && d.a < s.end).map(s => s.key));
-      save(); closeSheet(); render(); break;
-    }
-    case 'away': awayDraft = null; openAway(t.dataset.date); break;
-    case 'away-who': { const p = t.dataset.p; awayDraft.who = awayDraft.who.includes(p) ? awayDraft.who.filter(x => x !== p) : [...awayDraft.who, p]; openAway(awayDraft.date); break; }
-    case 'away-quick': {
-      const v = t.dataset.v, m = Math.floor(nowMin() / SNAP) * SNAP;
-      if (v === 'rest') { awayDraft.start = m; awayDraft.end = 1440; }
-      else if (v.includes(',')) { const [a, z] = v.split(',').map(Number); awayDraft.start = a; awayDraft.end = z; }
-      else { awayDraft.start = m; awayDraft.end = Math.min(1440, m + +v); }
-      openAway(awayDraft.date); break;
-    }
-    case 'away-nudge': { const d = +t.dataset.d; if (t.dataset.edge === 'start') awayDraft.start = Math.max(0, Math.min(awayDraft.end - SNAP, awayDraft.start + d)); else awayDraft.end = Math.min(1440, Math.max(awayDraft.start + SNAP, awayDraft.end + d)); openAway(awayDraft.date); break; }
-    case 'away-save': {
-      const d = awayDraft;
-      if (d.remove && d.remove.length) {
-        const gone = S.away.filter(x => d.remove.includes(x.id));
-        S.away = S.away.filter(x => !d.remove.includes(x.id));
-        save(); closeSheet(); render();
-        toast(`Saved. ${namesOf([...new Set(gone.map(x => x.person))])} can be on duty again.`);
-        break;
-      }
-      if (!d.who.length) { toast('Pick who can\'t first.'); break; }
-      setAwayRange(d.date, d.start, d.end, d.who);
-      save(); closeSheet(); render();
-      const left = available(d.date, d.start);
-      toast(`Got it: not ${namesOf(d.who)}, ${fmtMin(d.start)} to ${fmtEnd(d.end)}. ${left.length ? `Alerts go to ${namesOf(onDutyAt(d.start, d.date).length ? onDutyAt(d.start, d.date) : left)}.` : ''}`);
-      if (S.alert) S.alert.to = S.alert.to.filter(x => !d.who.includes(x) || !isAway(x));
-      if (S.alert && !S.alert.to.length) passOn('cant', null);
-      break;
-    }
-    case 'away-del': { const r = awayDraft.remove = awayDraft.remove || []; const i = r.indexOf(id); if (i < 0) r.push(id); else r.splice(i, 1); openAway(awayDraft.date); break; }
-    case 'cover': {
-      const p = t.dataset.p, td = today(), m = nowMin();
-      const ends = awayOn(td).filter(x => x.start <= m && m < x.end).map(x => x.end);
-      setRange(td, Math.floor(m / SNAP) * SNAP, Math.min(...ends), [p]);
-      save(); render(); toast(`${nameOf(p)} is covering now.`); break;
-    }
-    case 'core': { const pp = person(t.dataset.p); pp.core = !pp.core; save(); render(); break; }
-    case 'up': case 'down': {
-      const i = S.people.findIndex(p => p.id === t.dataset.p), j = act === 'up' ? i - 1 : i + 1;
-      if (j >= 0 && j < S.people.length) { [S.people[i], S.people[j]] = [S.people[j], S.people[i]]; save(); render(); }
-      break;
-    }
-    case 'remove': {
-      const p = t.dataset.p;
-      S.people = S.people.filter(x => x.id !== p);
-      S.blocks.forEach(b => b.people = b.people.filter(x => x !== p));
-      S.blocks = S.blocks.filter(b => b.people.length);
-      S.away = S.away.filter(x => x.person !== p);
-      if (S.me === p) S.me = S.people[0].id;
-      save(); render(); break;
-    }
-    case 'invite': {
-      const n = $('#newName').value.trim();
-      if (!n) { toast('Type a name first.'); break; }
-      S.people.push({ id: uid(), name: n.slice(0, 20), admin: false, core: false }); save(); render(); toast(`${n} added to the team.`); break;
-    }
-    case 'set-cal': {
-      const v = t.dataset.v, src = v === 'google' ? 'Google Calendar' : 'Apple Calendar';
-      S.cal[v] = t.checked;
-      S.away = S.away.filter(x => x.source !== src);
-      if (t.checked) {
-        // sample conflicts: tomorrow (Google: Mom 9 to 10:30 am) or the day after (Apple: Dad 7 to 8 pm)
-        if (v === 'google') S.away.push({ id: uid(), date: addDays(today(), 1), start: 540, end: 630, person: 'mom', source: src });
-        else S.away.push({ id: uid(), date: addDays(today(), 2), start: 1140, end: 1200, person: 'dad', source: src });
-        toast(`${src} connected. ${v === 'google' ? "Mom's 9 am meeting tomorrow" : "Dad's 7 pm event in 2 days"} now shows as "Not ${v === 'google' ? 'Mom' : 'Dad'}".`);
-      }
-      save(); render(); openSettings(); break;
-    }
-    case 'set-demo': S.settings.demo = t.checked; save(); break;
-    case 'set-track': S.settings.tracking = t.checked; if (!t.checked) S.history = []; save(); openSettings(); break;
-    case 'set-night': S.settings.night = t.dataset.v; save(); render(); openSettings(); break;
-    case 'reset': localStorage.removeItem(KEY); S = sampleState(); sensing = null; viewDay = today(); viewWeek = mondayOf(today()); save(); closeSheet(); tab = 'home'; render(); toast('Demo data reset.'); break;
-    case 'sim': openSim(); break;
-    case 'sim-soiled': simulate('soiled'); break;
-    case 'sim-gas': simulate('gas'); break;
-    case 'sim-button': closeSheet(); changed(null); break;
-    case 'sim-disc': S.pip.connected = false; sensing = null; save(); closeSheet(); render(); break;
-    case 'reconnect': S.pip.connected = true; save(); closeSheet(); render(); toast('Pip is connected again.'); break;
-    case 'sim-batt': S.pip.battery = 15; save(); closeSheet(); render(); break;
-    case 'charge': S.pip.battery = 100; save(); closeSheet(); render(); break;
-    case 'changed': changed(S.me); break;
-    case 'cant': passOn('cant', S.me); break;
-    case 'false': falseAlarm(); break;
-  }
+  const tb = e.target.closest('.tab');
+  if (tb) { tab = tb.dataset.tab; sub = null; alertHidden = false; render(); $('#screen').scrollTop = 0; return; }
+  const a = e.target.closest('[data-act]'); if (!a || a.closest('#walk')) return;
+  const act = a.dataset.act;
+  const A = {
+    settings: () => { sub = 'settings'; render(); $('#screen').scrollTop = 0; },
+    closeSettings: () => { sub = null; render(); },
+    toTeam: () => { sub = null; tab = 'team'; render(); },
+    openAlert: () => { alertHidden = false; render(); },
+    onIt: () => { S.alert.onIt = S.me; save(); render(); toast("Everyone sees you're on it. Press the device button when you're done."); },
+    cant: () => {
+      if (wi >= 0) { toast('In the real app this passes it on. Tap Next to keep going.'); return; }
+      passAlert(S.me); render(); toast(S.alert.to ? `Passed to ${PEOPLE[S.alert.to].name}.` : 'Nobody else is free, so everyone was alerted.');
+    },
+    prev: () => { sched.date = addDays(sched.date, sched.view === 'week' ? -7 : -1); render(); },
+    next: () => { sched.date = addDays(sched.date, sched.view === 'week' ? 7 : 1); render(); },
+    dayView: () => { sched.view = 'day'; render(); },
+    weekView: () => { sched.view = 'week'; render(); },
+    openDay: () => { sched.date = a.dataset.date; sched.view = 'day'; render(); },
+    addShift: () => editShift(null, sched.date, 9 * 60),
+    tipOk: () => { S.tipSeen = true; save(); render(); },
+    mode: () => { S.mode = a.dataset.m; save(); render(); },
+    dist: () => { const k = ['near', 'house', 'away']; S.dist[a.dataset.p] = k[(k.indexOf(S.dist[a.dataset.p]) + 1) % 3]; save(); render(); },
+    up: () => { const i = S.order.indexOf(a.dataset.p); if (i > 0) { [S.order[i - 1], S.order[i]] = [S.order[i], S.order[i - 1]]; save(); render(); } },
+    down: () => { const i = S.order.indexOf(a.dataset.p); if (i < S.order.length - 1) { [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; save(); render(); } },
+    invite: () => toast('In the real app this texts them a link to join Henry\'s team.'),
+    cal: () => { S.cal[a.dataset.c] = !S.cal[a.dataset.c]; save(); render(); },
+    night: () => { S.night = a.dataset.n; save(); render(); },
+    daycare: () => { S.daycare = !S.daycare; save(); render(); toast(S.daycare ? 'Pretend daycare connected. Teachers would see Henry on their room tablet.' : 'Daycare disconnected.'); },
+    walk: () => startWalk(),
+    reset: () => { if (confirmReset()) { S = sampleState(); S.walkDone = true; save(); sub = null; tab = 'home'; render(); toast('Sample data reset.'); } },
+    sim: () => sim(a.dataset.k),
+  };
+  if (A[act]) A[act]();
 });
-$('#simBtn').addEventListener('click', openSim);
-$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
-
-/* ---------- Clock ---------- */
-setInterval(() => {
-  if (sensing) {
-    const s = (Date.now() - sensing.start) / 1000;
-    if (sensing.kind === 'gas' && s >= 3) { sensing = null; toast('The smell went away within 3 seconds, so no alert. Passing gas is ignored.'); render(); }
-    else if (sensing.kind === 'soiled' && s >= delaySec()) { sensing = null; closeSheet(); triggerAlert(); }
-    else if (!$('#sheet').classList.contains('hidden') && $('#sheetCard h2')?.textContent.startsWith('Simulate')) openSim();
+function confirmReset() { return true; }
+function sim(k) {
+  const other = S.alert && S.alert.to && S.alert.to !== S.me ? S.alert.to : null;
+  if (k === 'pee1') { setDiaper('pee', .3); toast('A little wet. No alert.'); }
+  if (k === 'pee2') { setDiaper('pee', .75); toast('Wet. Still no alert.'); }
+  if (k === 'gas') { setDiaper('gas'); toast('Just gas. It fades on its own in 15 seconds.'); }
+  if (k === 'poop') {
+    setDiaper('poop');
+    sub = null; tab = 'home'; alertHidden = false; render();
+    if (S.alert && S.alert.to !== S.me) toast(S.alert.to ? `${PEOPLE[S.alert.to].name} was alerted. ${S.alert.why}` : 'Everyone was alerted.');
   }
-  if (S.alert && Date.now() > S.alert.deadline) passOn('timeout');
-  if (S.alert && S.alert.to.includes(S.me)) renderAlert();
-}, 1000);
-setInterval(() => { if ($('#sheet').classList.contains('hidden') && tab === 'home') render(); }, 30000);
+  if (k === 'other') { if (!other) return toast('Nobody else has an alert right now. Try "Henry poops" first.'); S.alert.onIt = other; save(); sub = null; tab = 'home'; render(); toast(`${PEOPLE[other].name} is on it.`); }
+  if (k === 'otherCant') { if (!other) return toast('Nobody else has an alert right now. Try "Henry poops" first.'); passAlert(other); sub = null; tab = 'home'; alertHidden = false; render(); toast(S.alert.to ? `Passed to ${nm(S.alert.to)}.` : 'Everyone was alerted.'); }
+  if (k === 'button') { sub = null; tab = 'home'; deviceButton(); }
+  if (k === 'conn') { S.connected = !S.connected; save(); render(); toast(S.connected ? 'Device reconnected.' : 'Device disconnected. The app shows it can\'t read, never Clean.'); }
+}
 
-render();
+/* ---------- Timers ---------- */
+setInterval(() => {
+  let changed = false;
+  if (S.diaper.kind === 'gas' && Date.now() - S.diaper.since > 15000) { S.diaper = S.diaper.prev && S.diaper.prev.kind !== 'gas' ? S.diaper.prev : { kind: 'clean', level: 0, since: Date.now() }; changed = true; }
+  if (S.alert && !S.alert.onIt && S.alert.to && Date.now() > S.alert.deadline && wi < 0) { const from = S.alert.to; passAlert(from, `${PEOPLE[from].name} didn't answer in 2 minutes.`); changed = true; }
+  if (changed) { save(); render(); }
+  else if (!$('#alert').classList.contains('hidden')) renderAlert();
+}, 1000);
+setInterval(() => { if (!drag && $('#sheet').classList.contains('hidden') && wi < 0) render(); }, 60000);
+
+/* ---------- Start ---------- */
+load(); save(); render();
+if (!S.walkDone) startWalk();
