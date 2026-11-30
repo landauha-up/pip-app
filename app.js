@@ -376,7 +376,8 @@ function weekGrid() {
       <div class="wl lane" data-date="${d}" data-pxh="${PXH_WEEK}" style="height:${24 * PXH_WEEK}px">${list.map(b => blockHTML(b, PXH_WEEK, true)).join('')}${busyOn(d).map(b => busyHTML(b, PXH_WEEK, true)).join('')}
       ${d === today() ? `<div class="nowline" style="left:0;top:${nowMin() / 60 * PXH_WEEK}px"></div>` : ''}</div></div>`;
   }).join('');
-  return `<div class="week">${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded days are suggestions: double-tap to confirm.</div>`;
+  const hrs = `<div class="wc whrs"><div class="wd">&nbsp;<b>&nbsp;</b></div><div class="wl" style="height:${24 * PXH_WEEK}px">${[0, 6, 12, 18].map(h => `<span style="top:${h * PXH_WEEK}px">${h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</span>`).join('')}</div></div>`;
+  return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded days are suggestions: double-tap to confirm.</div>`;
 }
 function afterSchedule(keep) {
   const tl = $('#tl');
