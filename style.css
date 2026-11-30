@@ -182,3 +182,9 @@ h1{font-size:28px}
 .tipcard b{font-size:15px}
 .tipcard .btn{min-height:34px;padding:6px;font-size:14px;margin-top:8px;background:var(--sky);color:var(--navy)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.ledchip{display:inline-flex;align-items:center;gap:6px;margin:10px auto 0;padding:3px 12px 3px 4px;border-radius:99px;background:rgba(255,255,255,.7);border:1px solid rgba(14,0,74,.12);color:var(--navy);font-size:13px;font-weight:600}
+.ledchip b{font-weight:800}
+.night .ledchip,.alert.night .ledchip{background:rgba(255,255,255,.1);border-color:rgba(204,229,255,.25);color:#EEF1FB}
+.night .ledchip svg rect{fill:#F4F5FA}
+.alert .ledchip{align-self:center}
+.hero .ledchip svg,.ledchip svg{width:44px;height:30px;margin:0;display:block;filter:none}

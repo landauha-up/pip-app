@@ -200,7 +200,13 @@ const SHAPE = 'M22,30 Q22,18 34,18 H166 Q178,18 178,30 V62 Q178,82 158,90 Q132,1
 const PTS = [[100, 132], [78, 104], [122, 100], [55, 72], [145, 70], [100, 72], [78, 48], [122, 46]];
 const drop = (x, y) => `<g transform="translate(${x},${y}) scale(1.7)"><path d="M0,-8 C5,-1 6,3 0,6 C-6,3 -5,-1 0,-8 Z" fill="#E3A600"/><circle cx="-2" cy="1" r="1.5" fill="#fff" opacity=".9"/></g>`;
 const bub = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".45" stroke="#5C8FD6" stroke-width="2.6"/><circle cx="${x - r * .35}" cy="${y - r * .35}" r="${r * .25}" fill="#fff"/>`;
-const swirl = (x, y) => `<g transform="translate(${x},${y}) scale(1.7)"><path d="M-7,2 a7,6 0 1 1 7,6 a4,3.5 0 1 1 -3.5,-4 a1.6,1.6 0 1 1 1.6,1.4" fill="none" stroke="#CCE5FF" stroke-width="2" stroke-linecap="round"/></g>`;
+const POOP = `<g fill="rgba(204,229,255,.14)" stroke="#CCE5FF" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M-30,12 Q-34,-1 -18,-2 Q0,3 18,-2 Q34,-1 30,12 Q26,21 0,21 Q-26,21 -30,12 Z"/>
+  <path d="M-20,-1 Q-25,-13 -10,-14 Q1,-10 10,-14 Q25,-13 20,-1"/>
+  <path d="M-10,-14 Q-13,-26 0,-27 Q5,-28 6,-36 Q14,-28 10,-21 Q14,-18 10,-14"/></g>
+  <circle cx="-17" cy="10" r="1.8" fill="#CCE5FF"/><circle cx="19" cy="9" r="1.8" fill="#CCE5FF"/>
+  <g fill="none" stroke="#CCE5FF" stroke-width="2.6" stroke-linecap="round"><path d="M-20,-34 q-4,-5 0,-10 q4,-5 0,-10"/><path d="M20,-36 q-4,-5 0,-10 q4,-5 0,-10"/><path d="M1,-44 q-3,-4 0,-8 q3,-4 0,-8"/></g>`;
+const swirl = () => '';
 function motif(kind, top, x0, x1, n) {
   let out = '', i = 0;
   for (const [x, y] of PTS) {
@@ -211,13 +217,19 @@ function motif(kind, top, x0, x1, n) {
   }
   return out;
 }
+const LED = { clean: ['#4CC25E', 'green'], pee: ['#FFC21A', 'yellow'], gas: ['#7DB8F5', 'light blue'], poop: ['#E5383B', 'red'], off: [null, 'off'] };
+function ledChip(kind) {
+  const [c, word] = LED[kind] || LED.off;
+  const glow = c ? `<circle cx="22" cy="13" r="8" fill="${c}" opacity=".35"/><circle cx="22" cy="13" r="3.8" fill="${c}"/>` : `<circle cx="22" cy="13" r="3.8" fill="#C9CCD8"/>`;
+  return `<div class="ledchip" title="What the light on Henry's device shows"><svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="currentColor" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="currentColor" stroke-width="1" opacity=".25"/>${glow}</svg><span>Device light: <b>${word}</b></span></div>`;
+}
 function diaperSVG(kind, level, night) {
   const id = 'd' + uid(), line = night ? '#CCE5FF' : '#0E004A';
   const blob = (c, r, cy = 105, op = 1) => `<circle cx="100" cy="${cy}" r="${r}" fill="${c}" opacity="${op}" filter="url(#b${id})"/>`;
   let inner = '', style = '', dash = '';
   if (kind === 'pee') inner = blob('#FFE27A', 30 + level * 80) + motif('pee', 150 - level * 110, 40, 160, level < .5 ? 3 : 6);
   if (kind === 'gas') inner = blob('#9CC7F2', 70, 95, .9) + blob('#CCE5FF', 40, 80) + motif('gas', 60, 30, 170, 6);
-  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + motif('poop', 60, 30, 170, 6); style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
+  if (kind === 'poop') { inner = blob(night ? '#0B0638' : '#0E004A', 95, 110, .95) + `<g transform="translate(100,97) scale(1.08)">${POOP}</g>`; style = `filter:drop-shadow(0 0 14px ${night ? 'rgba(204,229,255,.55)' : 'rgba(92,106,165,.6)'})`; }
   if (kind === 'off') dash = 'stroke-dasharray="8 8" opacity=".55"';
   return `<svg viewBox="0 0 200 165" style="${style}" aria-hidden="true"><defs><clipPath id="c${id}"><path d="${SHAPE}"/></clipPath>
     <filter id="b${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>
@@ -292,7 +304,7 @@ function homeView() {
   const t = new Date();
   return `<div class="top"><h1 style="font-size:26px">Henry</h1><div class="row" style="gap:4px"><span class="r">${fmt(t.getHours() * 60 + t.getMinutes())}</span><button class="icon-btn" data-act="settings" aria-label="Settings">${ICONS.gear}</button></div></div>
   <div class="hero" id="heroBox">${diaperSVG(S.connected ? d.kind : 'off', d.level, night)}
-    <div class="word">${esc(word)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}
+    <div class="word">${esc(word)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}${ledChip(S.connected ? d.kind : 'off')}
     ${d.kind === 'poop' && S.alert && S.alert.to === S.me && !S.alert.onIt ? `<button class="btn primary" style="margin-top:14px" data-act="openAlert">Open the alert</button>` : ''}
   </div>
   <div id="dutyBox">
@@ -318,7 +330,7 @@ function renderAlert() {
     <div class="spacer"></div>
     <div class="hero" style="margin:0">${diaperSVG('poop', 1, night)}</div>
     <div class="word">Henry needs a change</div>
-    <div class="hint">${night ? 'Silent alert. ' : ''}Press the device button when you're done.</div>
+    <div class="hint">${night ? 'Silent alert. ' : ''}Press the device button when you're done.</div>${ledChip('poop')}
     <div class="spacer"></div>
     <div class="actions"><button class="btn primary" data-act="onIt">I'm on it</button>
     <button class="btn outline" data-act="cant">Can't right now</button></div>
@@ -533,7 +545,7 @@ const W = [
   { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces Henry.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
   { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
   { part: 'Put it on', h: 'Check the light', b: "Green means it's reading and Henry is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good' },
-  { coach: '#heroBox', h: "Henry's diaper", b: 'This is Henry\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
+  { coach: '#heroBox', h: "Henry's diaper", b: 'This is Henry\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop. The chip below shows the color of the light on the device: red means change him.' },
   { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
   { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When Henry needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
   { part: 'Done', h: "You're all set", b: '[Short closing line.] You can replay this walkthrough any time in Settings.', r: 'Family moment: everyone asleep, one phone glowing', cta: 'Go to Home', last: true },
