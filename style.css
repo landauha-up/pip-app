@@ -206,3 +206,12 @@ h1{font-size:28px}
 @keyframes ledblink{0%,55%{opacity:1}56%,100%{opacity:.15}}
 .ledblink{animation:ledblink 1s steps(1) infinite}
 @media (prefers-reduced-motion:reduce){.ledblink{animation:none}}
+.night .blk.sug{opacity:1;background:color-mix(in srgb,var(--c) 12%,transparent)!important;border:2px dashed color-mix(in srgb,var(--c) 80%,#fff);color:#DDE3F7}
+.night .blk.sug b{color:#fff}
+#swipeArea{touch-action:pan-y}
+#swipeArea.in-left{animation:inl .22s ease-out}#swipeArea.in-right{animation:inr .22s ease-out}
+@keyframes inl{from{transform:translateX(36px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes inr{from{transform:translateX(-36px);opacity:.4}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){#swipeArea.in-left,#swipeArea.in-right{animation:none}}
+.sr.col{flex-direction:column;align-items:stretch;gap:8px}
+.sr.col .seg button{font-size:12.5px;padding:8px 4px}

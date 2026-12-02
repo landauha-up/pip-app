@@ -81,6 +81,7 @@ function sampleState() {
     dist: { dad: 'near', mom: 'near', nan: 'away' },
     mode: 'closest',
     cal: { google: true, apple: false },
+    alerts: { pee: 'silent', poop: 'vibrate' },
     busy: [
       { id: uid(), date: t, start: 11 * 60, end: 12 * 60 + 30, person: 'mom', what: 'Meeting', src: 'Google Calendar' },
       { id: uid(), date: addDays(t, 1), start: 9 * 60, end: 10 * 60, person: 'dad', what: 'Dentist', src: 'Google Calendar' },
@@ -105,6 +106,7 @@ function load() {
       weekPattern(weekday(d)).forEach(([a, b, p]) => S.blocks.push({ id: uid(), date: d, start: a, end: b, person: p }));
   }
   S.blocks = S.blocks.filter(b => dayDiff(b.date, t) <= 35 || dayDiff(t, b.date) <= 35);
+  if (!S.alerts) S.alerts = { pee: S.vibrateWet ? 'vibrate' : 'silent', poop: S.vibrate === false ? 'silent' : 'vibrate' };
 }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
@@ -183,7 +185,7 @@ function setDiaper(kind, level = 0) {
   const prev = S.diaper;
   S.diaper = { kind, level, since: Date.now(), prev: kind === 'gas' ? prev : null };
   if (kind === 'poop') startAlert();
-  if (kind === 'pee' && S.vibrateWet && canVibrate) { try { navigator.vibrate([200, 120, 200]); } catch (e) {} }
+  if (kind === 'pee') phoneAlert(S.alerts.pee, 'pee');
   save(); render();
 }
 function deviceButton() {
@@ -325,10 +327,28 @@ let alertHidden = false;
 /* A poop alert vibrates the phone until someone answers. iPhone Safari has no vibration API, so there it stays silent. */
 const canVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator;
 let buzzTimer = null;
+let audioCtx = null;
+function chime(kind) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = kind === 'poop' ? [660, 880, 660] : [520, 660];
+    notes.forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + i * 0.22;
+      o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+      o.start(t0); o.stop(t0 + 0.22);
+    });
+  } catch (e) {}
+}
+// what a phone does for an event: 'silent', 'sound', 'vibrate' or 'both'
+function phoneAlert(mode, kind) {
+  if (mode === 'vibrate' || mode === 'both') { if (canVibrate) try { navigator.vibrate(kind === 'poop' ? [500, 200, 500, 200, 500] : [200, 120, 200]); } catch (e) {} }
+  if (mode === 'sound' || mode === 'both') chime(kind);
+}
 function buzz(on) {
-  on = on && canVibrate && S.vibrate !== false;
+  on = on && S.alerts.poop !== 'silent';
   if (on && !buzzTimer) {
-    const go = () => { try { navigator.vibrate([500, 200, 500, 200, 500]); } catch (e) {} };
+    const go = () => phoneAlert(S.alerts.poop, 'poop');
     go(); buzzTimer = setInterval(go, 8000);
   } else if (!on && buzzTimer) {
     clearInterval(buzzTimer); buzzTimer = null;
@@ -365,14 +385,14 @@ function scheduleView() {
   ${tip}
   <div class="dhead"><button class="arrow" data-act="prev" aria-label="Previous">‹</button><b>${label}</b><button class="arrow" data-act="next" aria-label="Next">›</button>
     <div class="seg"><button class="${wk ? '' : 'on'}" data-act="dayView">Day</button><button class="${wk ? 'on' : ''}" data-act="weekView">Week</button></div></div>
-  ${wk ? weekGrid() : dayGrid()}
+  <div id="swipeArea">${wk ? weekGrid() : dayGrid()}</div>
   <div class="legend"><i style="background:var(--mom)"></i>Mom <i style="background:var(--dad)"></i>Dad <i style="background:var(--nan)"></i>Nan <i class="hatch"></i>Busy (calendar) <i style="border:1.5px dashed var(--indigo);opacity:.6"></i>Suggested</div>`;
 }
 function blockHTML(b, pxh, compact) {
   const top = b.start / 60 * pxh, h = (b.end - b.start) / 60 * pxh - 2;
   const txt = compact ? (h > 14 ? PEOPLE[b.person].name : '') : `<b>${PEOPLE[b.person].name}${b.sug ? '?' : ''}</b>${h > 34 ? `${fmt(b.start)} to ${fmtEnd(b.end)}` : ''}`;
   const edges = b.sug ? '' : `<div class="edge t" data-edge="start"></div><div class="edge b" data-edge="end"></div>`;
-  return `<div class="blk ${b.sug ? 'sug' : ''}" data-id="${b.id}" data-date="${b.date}" style="top:${top}px;height:${h}px;background:${PEOPLE[b.person].hex}">${txt}${edges}</div>`;
+  return `<div class="blk ${b.sug ? 'sug' : ''}" data-id="${b.id}" data-date="${b.date}" style="top:${top}px;height:${h}px;background:${PEOPLE[b.person].hex};--c:${PEOPLE[b.person].hex}">${txt}${edges}</div>`;
 }
 function busyHTML(b, pxh, compact) {
   const top = b.start / 60 * pxh, h = (b.end - b.start) / 60 * pxh - 2;
@@ -397,7 +417,24 @@ function weekGrid() {
   const hrs = `<div class="wc whrs"><div class="wd">&nbsp;<b>&nbsp;</b></div><div class="wl" style="height:${24 * PXH_WEEK}px">${[0, 6, 12, 18].map(h => `<span style="top:${h * PXH_WEEK}px">${h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</span>`).join('')}</div></div>`;
   return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded shifts are suggestions: double-tap one to confirm it, or double-tap and drag to confirm several.</div>`;
 }
+let swipe = null, swipeJustEnded = false;
+function onSwipeDown(e) {
+  if (e.target.closest('.edge') || sel || drag) return;
+  swipe = { x: e.clientX, y: e.clientY, t: Date.now() };
+}
+function onSwipeUp(e) {
+  if (!swipe || sel || drag) { swipe = null; return; }
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y; swipe = null;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  swipeJustEnded = true; setTimeout(() => (swipeJustEnded = false), 80);
+  clearTimeout(tapTimer);
+  sched.date = addDays(sched.date, (sched.view === 'week' ? 7 : 1) * (dx < 0 ? 1 : -1));
+  render();
+  const g = $('#swipeArea'); if (g) { g.classList.add(dx < 0 ? 'in-left' : 'in-right'); }
+}
 function afterSchedule(keep) {
+  const area = $('#swipeArea');
+  if (area) { area.addEventListener('pointerdown', onSwipeDown); area.addEventListener('pointerup', onSwipeUp); area.addEventListener('pointercancel', () => (swipe = null)); }
   const tl = $('#tl');
   if (tl) tl.scrollTop = keep != null ? keep : Math.max(0, (sched.date === today() ? nowMin() / 60 - 2 : 6) * PXH_DAY);
   $$('.lane').forEach(lane => {
@@ -409,7 +446,7 @@ function afterSchedule(keep) {
 let lastDown = { t: 0, x: 0, y: 0 }, tapTimer = null, sel = null, selJustEnded = false;
 function later(fn) { clearTimeout(tapTimer); tapTimer = setTimeout(fn, 320); } // wait to see if a second tap is coming
 function onLaneClick(e) {
-  if (dragJustEnded || selJustEnded) return;
+  if (dragJustEnded || selJustEnded || swipeJustEnded) return;
   const lane = e.currentTarget, blk = e.target.closest('.blk'), d = lane.dataset.date, pxh = +lane.dataset.pxh;
   if (e.target.closest('.busy')) { const b = busyOn(d)[0]; toast(`From ${b ? b.src : 'your calendar'}. Alerts skip that person while they're busy.`); return; }
   if (blk && blk.classList.contains('sug')) return later(() => toast('Suggested from past weeks. Double-tap to confirm it, or double-tap and drag to confirm several.'));
@@ -579,7 +616,8 @@ function settingsView() {
   const sec = (t, rows) => `<div class="tiny section-t">${t}</div><div class="glass" style="padding:2px 16px">${rows}</div>`;
   return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
   ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
-  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div><button class="sr" data-act="vibWet"><span>Vibrate when it's wet</span>${tog(!!S.vibrateWet)}</button><button class="sr" data-act="vib"><span>Vibrate on a poop alert${canVibrate ? '' : '<br><small style="color:var(--sub)">This browser can\'t vibrate (iPhone Safari doesn\'t allow it)</small>'}</span>${tog(S.vibrate !== false)}</button>`)}
+  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div>`)}
+  ${sec('What your phone does', [['pee', 'When it\'s wet (pee)'], ['poop', 'When it needs a change (poop)']].map(([k, label]) => `<div class="sr col"><span>${label}</span><div class="seg wide">${[['silent', 'Silent'], ['sound', 'Sound'], ['vibrate', 'Vibrate'], ['both', 'Both']].map(([m, t]) => `<button class="${S.alerts[k] === m ? 'on' : ''}" data-act="alertMode" data-k="${k}" data-m="${m}">${t}</button>`).join('')}</div></div>`).join('') + `<div class="sr"><small style="color:var(--sub)">A poop alert always fills the screen. ${canVibrate ? 'Vibrate works on Android.' : 'This browser can\'t vibrate (iPhone Safari doesn\'t allow it), so use Sound.'}</small></div>`)}
   ${sec('Calendars', `<button class="sr" data-act="cal" data-c="google"><span>Google Calendar</span>${tog(S.cal.google)}</button><button class="sr" data-act="cal" data-c="apple"><span>Apple Calendar</span>${tog(S.cal.apple)}</button>`)}
   ${sec('Night', `<div class="sr"><span>Night mode</span><div class="seg">${['auto', 'on', 'off'].map(n => `<button class="${S.night === n ? 'on' : ''}" data-act="night" data-n="${n}">${n === 'auto' ? 'After dark' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div></div>`)}
   ${sec('Daycare', `<button class="sr" data-act="daycare"><span>Connect a daycare</span><span>${S.daycare ? 'Connected' : 'Add ›'}</span></button>`)}
@@ -704,8 +742,7 @@ document.addEventListener('click', e => {
     down: () => { const i = S.order.indexOf(a.dataset.p); if (i < S.order.length - 1) { [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; save(); render(); } },
     invite: () => toast('In the real app this texts them a link to join Henry\'s team.'),
     cal: () => { S.cal[a.dataset.c] = !S.cal[a.dataset.c]; save(); render(); },
-    vibWet: () => { S.vibrateWet = !S.vibrateWet; save(); render(); if (S.vibrateWet && canVibrate) navigator.vibrate([200, 120, 200]); },
-    vib: () => { S.vibrate = S.vibrate === false; save(); render(); if (S.vibrate && canVibrate) navigator.vibrate(300); },
+    alertMode: () => { S.alerts[a.dataset.k] = a.dataset.m; save(); render(); phoneAlert(a.dataset.m, a.dataset.k); },
     night: () => { S.night = a.dataset.n; save(); render(); },
     daycare: () => { S.daycare = !S.daycare; save(); render(); toast(S.daycare ? 'Pretend daycare connected. Teachers would see Henry on their room tablet.' : 'Daycare disconnected.'); },
     walk: () => startWalk(),
