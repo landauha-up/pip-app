@@ -197,7 +197,7 @@ function deviceButton() {
   S.log.unshift({ at: Date.now(), by: who });
   if (S.pack.plates > 0) S.pack.plates--;
   save(); render();
-  toast(`Changed by ${nm(who)} on the device. Everyone's phone updated.`);
+  toast(`Diaper changed. Everyone's phone updated.`);
 }
 
 /* ---------- Diaper drawing ---------- */
@@ -296,7 +296,7 @@ function statusWords() {
   }
   if (d.kind === 'gas') return ['Just gas', 'No change needed. Nobody gets an alert.'];
   if (d.kind === 'pee') return [d.level < .5 ? 'A little wet' : 'Wet', d.level < .5 ? 'Not time yet.' : 'Not time yet. Pee alone doesn’t send an alert.'];
-  return ['Clean', `Changed ${clock(S.lastChanged)} by ${nm(S.changedBy)}${S.changedHow === 'device' ? ', on the device' : ''}`];
+  return ['Clean', `Changed at ${clock(S.lastChanged)}`];
 }
 function homeView() {
   const night = isNight(), d = S.diaper, [word, hint] = statusWords();
