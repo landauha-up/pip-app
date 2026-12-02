@@ -320,10 +320,24 @@ function homeView() {
 
 /* ---------- Alert (full screen, for the person it is routed to) ---------- */
 let alertHidden = false;
+/* A poop alert vibrates the phone until someone answers. iPhone Safari has no vibration API, so there it stays silent. */
+const canVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator;
+let buzzTimer = null;
+function buzz(on) {
+  on = on && canVibrate && S.vibrate !== false;
+  if (on && !buzzTimer) {
+    const go = () => { try { navigator.vibrate([500, 200, 500, 200, 500]); } catch (e) {} };
+    go(); buzzTimer = setInterval(go, 8000);
+  } else if (!on && buzzTimer) {
+    clearInterval(buzzTimer); buzzTimer = null;
+    try { navigator.vibrate(0); } catch (e) {}
+  }
+}
 function renderAlert() {
   const el = $('#alert'), a = S.alert;
   const show = a && a.to === S.me && !a.onIt && S.diaper.kind === 'poop' && !alertHidden;
   el.classList.toggle('hidden', !show);
+  buzz(show);
   if (!show) return;
   const night = isNight();
   el.classList.toggle('night', night);
@@ -563,7 +577,7 @@ function settingsView() {
   const sec = (t, rows) => `<div class="tiny section-t">${t}</div><div class="glass" style="padding:2px 16px">${rows}</div>`;
   return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
   ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
-  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div>`)}
+  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div><button class="sr" data-act="vib"><span>Vibrate on a poop alert${canVibrate ? '' : '<br><small style="color:var(--sub)">This browser can\'t vibrate (iPhone Safari doesn\'t allow it)</small>'}</span>${tog(S.vibrate !== false)}</button>`)}
   ${sec('Calendars', `<button class="sr" data-act="cal" data-c="google"><span>Google Calendar</span>${tog(S.cal.google)}</button><button class="sr" data-act="cal" data-c="apple"><span>Apple Calendar</span>${tog(S.cal.apple)}</button>`)}
   ${sec('Night', `<div class="sr"><span>Night mode</span><div class="seg">${['auto', 'on', 'off'].map(n => `<button class="${S.night === n ? 'on' : ''}" data-act="night" data-n="${n}">${n === 'auto' ? 'After dark' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div></div>`)}
   ${sec('Daycare', `<button class="sr" data-act="daycare"><span>Connect a daycare</span><span>${S.daycare ? 'Connected' : 'Add ›'}</span></button>`)}
@@ -688,6 +702,7 @@ document.addEventListener('click', e => {
     down: () => { const i = S.order.indexOf(a.dataset.p); if (i < S.order.length - 1) { [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; save(); render(); } },
     invite: () => toast('In the real app this texts them a link to join Henry\'s team.'),
     cal: () => { S.cal[a.dataset.c] = !S.cal[a.dataset.c]; save(); render(); },
+    vib: () => { S.vibrate = S.vibrate === false; save(); render(); if (S.vibrate && canVibrate) navigator.vibrate(300); },
     night: () => { S.night = a.dataset.n; save(); render(); },
     daycare: () => { S.daycare = !S.daycare; save(); render(); toast(S.daycare ? 'Pretend daycare connected. Teachers would see Henry on their room tablet.' : 'Daycare disconnected.'); },
     walk: () => startWalk(),
