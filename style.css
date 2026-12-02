@@ -43,7 +43,7 @@ h1{font-size:28px}
 
 /* Day bar */
 .dbar{position:relative;height:10px;border-radius:5px;background:var(--track);margin:12px 0 4px;overflow:hidden}
-.dbar span{position:absolute;top:0;height:10px}
+.dbar span{position:absolute;top:0;height:100%}
 .dbar.wrap{overflow:visible}
 .dbar i{position:absolute;top:-4px;width:3px;height:18px;border-radius:2px;background:var(--ink)}
 .tk{position:relative;height:16px;font-size:11px;color:var(--sub)}
@@ -215,3 +215,5 @@ h1{font-size:28px}
 @media (prefers-reduced-motion:reduce){#swipeArea.in-left,#swipeArea.in-right{animation:none}}
 .sr.col{flex-direction:column;align-items:stretch;gap:8px}
 .sr.col .seg button{font-size:12.5px;padding:8px 4px}
+.avs{display:flex;flex:none}.avs .av+.av{margin-left:-12px;box-shadow:0 0 0 2px #fff}
+.wl .blk[style*="width:calc"]{padding:3px 0;font-size:8px}
