@@ -327,8 +327,8 @@ function homeView() {
   <div id="dutyBox">
   <div class="glass"><div class="row">${duty ? `<span class="avs">${duties.map(p => `<span class="av" style="background:${PEOPLE[p].hex}">${PEOPLE[p].name[0]}</span>`).join('')}</span>` : `<span class="av" style="background:var(--track)">?</span>`}
     <div><div class="tiny">On duty now</div><div class="who">${esc(dutyLine)}</div>${dutySub ? `<div class="meta">${esc(dutySub)}</div>` : ''}</div></div></div>
-  <div class="glass"><div class="row"><span class="av" style="background:${PEOPLE[S.me].hex}">${PEOPLE[S.me].name[0]}</span>
-    <div><div class="tiny">${youT}</div><div class="who">${esc(youL)}</div></div></div>${dayBar()}</div>
+  <div class="glass tappable" data-act="toSched" role="button" tabindex="0" aria-label="Open today's schedule"><div class="row"><span class="av" style="background:${PEOPLE[S.me].hex}">${PEOPLE[S.me].name[0]}</span>
+    <div class="grow"><div class="tiny">${youT}</div><div class="who">${esc(youL)}</div></div><span class="chev" aria-hidden="true">›</span></div>${dayBar()}</div>
   </div>`;
 }
 
@@ -756,6 +756,7 @@ document.addEventListener('click', e => {
     settings: () => { sub = 'settings'; render(); $('#screen').scrollTop = 0; },
     closeSettings: () => { sub = null; render(); },
     toTeam: () => { sub = null; tab = 'team'; render(); },
+    toSched: () => { sub = null; tab = 'schedule'; sched.date = today(); sched.view = 'day'; render(); $('#screen').scrollTop = 0; },
     openAlert: () => { alertHidden = false; render(); },
     onIt: () => { S.alert.onIt = S.me; save(); render(); toast("Everyone sees you're on it. Press the device button when you're done."); },
     cant: () => {

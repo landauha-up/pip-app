@@ -217,3 +217,7 @@ h1{font-size:28px}
 .sr.col .seg button{font-size:12.5px;padding:8px 4px}
 .avs{display:flex;flex:none}.avs .av+.av{margin-left:-12px;box-shadow:0 0 0 2px #fff}
 .wl .blk[style*="width:calc"]{padding:3px 0;font-size:8px}
+.glass.tappable{cursor:pointer;transition:transform .12s}
+.glass.tappable:active{transform:scale(.985)}
+.glass.tappable .chev{font-size:26px;line-height:1;color:var(--sub);margin-left:auto}
+.glass .row .grow{flex:1;min-width:0}
