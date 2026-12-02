@@ -221,13 +221,13 @@ function motif(kind, top, x0, x1, n) {
   }
   return out;
 }
-const LED = { clean: [null, 'off'], pair: ['#3FBF55', 'blinking green'], paired: ['#3FBF55', 'green for 3 seconds'], pee: ['#FFC21A', 'yellow'], gas: ['#4F8DFF', 'blinking blue'], gasSteady: ['#1F6BFF', 'bright blue'], poop: ['#E5383B', 'red'], off: [null, 'off'] };
+const LED = { clean: [null, 'off'], pair: ['#3D6BFF', 'blinking blue'], paired: ['#3D6BFF', 'blue for 3 seconds'], pee: ['#FFC21A', 'yellow'], gas: ['#E5383B', 'blinking red'], poop: ['#E5383B', 'solid red'], off: [null, 'off'] };
 function ledIcon(c, blink, bright) {
   const light = c ? `<g class="${blink ? 'ledblink' : ''}"><circle cx="22" cy="13" r="${bright ? 10 : 8}" fill="${c}" opacity="${bright ? .5 : .35}"/><circle cx="22" cy="13" r="3.8" fill="${c}"/></g>` : '<circle cx="22" cy="13" r="3.8" fill="#D9DCE6" stroke="#B9BDCC" stroke-width="1"/>';
   return `<svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="#0E004A" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="#0E004A" stroke-width="1" opacity=".25"/>${light}</svg>`;
 }
 function lightLegend() {
-  const rows = [[null, 0, 0, 'Off', 'Clean, and reading'], ['#FFC21A', 0, 0, 'Yellow', 'Wet. No alert unless you turn it on'], ['#4F8DFF', 1, 0, 'Blinking blue', 'Gas. It fades on its own'], ['#1F6BFF', 0, 1, 'Bright blue', 'Gas that keeps going'], ['#E5383B', 0, 1, 'Red', 'Poop. Needs a change'], ['#3FBF55', 1, 0, 'Blinking green', 'Pairing, then green for 3 seconds']];
+  const rows = [[null, 0, 0, 'Off', 'Clean, and reading'], ['#FFC21A', 0, 0, 'Yellow', 'Wet. No alert unless you turn it on'], ['#E5383B', 1, 0, 'Blinking red', 'Gas. It fades on its own'], ['#E5383B', 0, 1, 'Solid red', 'Gas that stays means poop. Needs a change'], ['#3D6BFF', 1, 0, 'Blinking blue', 'Pairing, then blue for 3 seconds']];
   return `<div class="legendl">${rows.map(([c, bl, br, name, t]) => `<div>${ledIcon(c, bl, br)}<span><b>${name}</b> ${t}</span></div>`).join('')}</div>`;
 }
 function diaperSVG(kind, level, night) {
@@ -642,8 +642,8 @@ const W = [
   { part: "What's in the box", h: 'Your pack', b: '3 sensor tops (one is always charging) and 10 soft inner plates, plus the punch.', r: 'Flat lay: 3 tops, 10 plates, punch, charger' },
   { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on your baby.' },
   { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, r: 'Phone with the Bluetooth toggle', cta: 'Turn on' },
-  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks green.', r: 'Close-up: thumb holding the button, light blinking green', search: true },
-  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby. The light stays green for 3 seconds, then turns off.", r: 'Device with a solid green light and a check mark', connected: true },
+  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', r: 'Close-up: thumb holding the button, light blinking blue', search: true },
+  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby. The light stays blue for 3 seconds, then turns off.", r: 'Device with a solid blue light and a check mark', connected: true },
   { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
   { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces your baby.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
   { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
