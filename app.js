@@ -183,6 +183,7 @@ function setDiaper(kind, level = 0) {
   const prev = S.diaper;
   S.diaper = { kind, level, since: Date.now(), prev: kind === 'gas' ? prev : null };
   if (kind === 'poop') startAlert();
+  if (kind === 'pee' && S.vibrateWet && canVibrate) { try { navigator.vibrate([200, 120, 200]); } catch (e) {} }
   save(); render();
 }
 function deviceButton() {
@@ -218,13 +219,14 @@ function motif(kind, top, x0, x1, n) {
   }
   return out;
 }
-const LED = { clean: ['#4CC25E', 'green'], pee: ['#FFC21A', 'yellow'], gas: ['#7DB8F5', 'light blue'], poop: ['#E5383B', 'red'], off: [null, 'off'] };
-function ledIcon(c) {
-  return `<svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="#0E004A" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="#0E004A" stroke-width="1" opacity=".25"/><circle cx="22" cy="13" r="8" fill="${c}" opacity=".35"/><circle cx="22" cy="13" r="3.8" fill="${c}"/></svg>`;
+const LED = { clean: [null, 'off'], pair: ['#3FBF55', 'blinking green'], paired: ['#3FBF55', 'green for 3 seconds'], pee: ['#FFC21A', 'yellow'], gas: ['#4F8DFF', 'blinking blue'], gasSteady: ['#1F6BFF', 'bright blue'], poop: ['#E5383B', 'red'], off: [null, 'off'] };
+function ledIcon(c, blink, bright) {
+  const light = c ? `<g class="${blink ? 'ledblink' : ''}"><circle cx="22" cy="13" r="${bright ? 10 : 8}" fill="${c}" opacity="${bright ? .5 : .35}"/><circle cx="22" cy="13" r="3.8" fill="${c}"/></g>` : '<circle cx="22" cy="13" r="3.8" fill="#D9DCE6" stroke="#B9BDCC" stroke-width="1"/>';
+  return `<svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="#0E004A" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="#0E004A" stroke-width="1" opacity=".25"/>${light}</svg>`;
 }
 function lightLegend() {
-  const rows = [['clean', 'Green', 'Clean, and reading'], ['pee', 'Yellow', 'Wet. No alert yet'], ['gas', 'Light blue', 'Just gas. It fades'], ['poop', 'Red', 'Needs a change'], [null, 'Blinking blue', 'Pairing']];
-  return `<div class="legendl">${rows.map(([k, c, t]) => `<div>${ledIcon(k ? LED[k][0] : '#3D6BFF')}<span><b>${c}</b> ${t}</span></div>`).join('')}</div>`;
+  const rows = [[null, 0, 0, 'Off', 'Clean, and reading'], ['#FFC21A', 0, 0, 'Yellow', 'Wet. No alert unless you turn it on'], ['#4F8DFF', 1, 0, 'Blinking blue', 'Gas. It fades on its own'], ['#1F6BFF', 0, 1, 'Bright blue', 'Gas that keeps going'], ['#E5383B', 0, 1, 'Red', 'Poop. Needs a change'], ['#3FBF55', 1, 0, 'Blinking green', 'Pairing, then green for 3 seconds']];
+  return `<div class="legendl">${rows.map(([c, bl, br, name, t]) => `<div>${ledIcon(c, bl, br)}<span><b>${name}</b> ${t}</span></div>`).join('')}</div>`;
 }
 function diaperSVG(kind, level, night) {
   const id = 'd' + uid(), line = night ? '#CCE5FF' : '#0E004A';
@@ -567,7 +569,7 @@ function teamView() {
     <div class="small" style="margin-top:6px"><b style="color:var(--ink)">Right now:</b> ${t.to ? (t.to === S.me ? 'you' : PEOPLE[t.to].name) : 'everyone'}. ${esc(t.why)}</div></div>
   <div class="glass"><div class="tiny">Backup order</div>${rows}
     <div class="small" style="margin-top:6px">If nobody answers within 2 minutes, it goes down the list. Nan is only alerted when she's on the schedule. Tap a distance to pretend someone moved.</div></div>
-  <div class="glass"><div class="row"><span class="devic">${ledIcon(S.connected ? '#4CC25E' : '#C9CCD8')}</span>
+  <div class="glass"><div class="row"><span class="devic">${S.connected ? ledIcon(LED[S.diaper.kind] ? LED[S.diaper.kind][0] : null, S.diaper.kind === 'gas', S.diaper.kind === 'poop') : ledIcon(null)}</span>
     <div class="grow"><div class="who" style="font-size:15px">Henry's device</div><div class="meta">${S.connected ? `Connected · ${S.battery}% battery` : 'Not connected'}</div></div></div></div>`;
 }
 
@@ -577,7 +579,7 @@ function settingsView() {
   const sec = (t, rows) => `<div class="tiny section-t">${t}</div><div class="glass" style="padding:2px 16px">${rows}</div>`;
   return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
   ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
-  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div><button class="sr" data-act="vib"><span>Vibrate on a poop alert${canVibrate ? '' : '<br><small style="color:var(--sub)">This browser can\'t vibrate (iPhone Safari doesn\'t allow it)</small>'}</span>${tog(S.vibrate !== false)}</button>`)}
+  ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div><button class="sr" data-act="vibWet"><span>Vibrate when it's wet</span>${tog(!!S.vibrateWet)}</button><button class="sr" data-act="vib"><span>Vibrate on a poop alert${canVibrate ? '' : '<br><small style="color:var(--sub)">This browser can\'t vibrate (iPhone Safari doesn\'t allow it)</small>'}</span>${tog(S.vibrate !== false)}</button>`)}
   ${sec('Calendars', `<button class="sr" data-act="cal" data-c="google"><span>Google Calendar</span>${tog(S.cal.google)}</button><button class="sr" data-act="cal" data-c="apple"><span>Apple Calendar</span>${tog(S.cal.apple)}</button>`)}
   ${sec('Night', `<div class="sr"><span>Night mode</span><div class="seg">${['auto', 'on', 'off'].map(n => `<button class="${S.night === n ? 'on' : ''}" data-act="night" data-n="${n}">${n === 'auto' ? 'After dark' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div></div>`)}
   ${sec('Daycare', `<button class="sr" data-act="daycare"><span>Connect a daycare</span><span>${S.daycare ? 'Connected' : 'Add ›'}</span></button>`)}
@@ -602,12 +604,12 @@ const W = [
   { part: "What's in the box", h: 'Your pack', b: '3 sensor tops (one is always charging) and 10 soft inner plates, plus the punch.', r: 'Flat lay: 3 tops, 10 plates, punch, charger' },
   { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on your baby.' },
   { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, r: 'Phone with the Bluetooth toggle', cta: 'Turn on' },
-  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', r: 'Close-up: thumb holding the button, light blinking blue', search: true },
-  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby.", r: 'Device with a steady light and a check mark', connected: true },
+  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks green.', r: 'Close-up: thumb holding the button, light blinking green', search: true },
+  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby. The light stays green for 3 seconds, then turns off.", r: 'Device with a solid green light and a check mark', connected: true },
   { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
   { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces your baby.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
   { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
-  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. Green means it's reading and your baby is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good', lights: true },
+  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. When your baby is clean, the light is off. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device light off', cta: 'Looks good', lights: true },
   { coach: '#heroBox', h: "Your baby's diaper", b: 'This is your baby\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
   { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
   { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When your baby needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
@@ -702,6 +704,7 @@ document.addEventListener('click', e => {
     down: () => { const i = S.order.indexOf(a.dataset.p); if (i < S.order.length - 1) { [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; save(); render(); } },
     invite: () => toast('In the real app this texts them a link to join Henry\'s team.'),
     cal: () => { S.cal[a.dataset.c] = !S.cal[a.dataset.c]; save(); render(); },
+    vibWet: () => { S.vibrateWet = !S.vibrateWet; save(); render(); if (S.vibrateWet && canVibrate) navigator.vibrate([200, 120, 200]); },
     vib: () => { S.vibrate = S.vibrate === false; save(); render(); if (S.vibrate && canVibrate) navigator.vibrate(300); },
     night: () => { S.night = a.dataset.n; save(); render(); },
     daycare: () => { S.daycare = !S.daycare; save(); render(); toast(S.daycare ? 'Pretend daycare connected. Teachers would see Henry on their room tablet.' : 'Daycare disconnected.'); },

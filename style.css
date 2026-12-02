@@ -203,3 +203,6 @@ h1{font-size:28px}
 .devic svg{display:block;width:44px;height:30px}
 .selbox{position:absolute;left:0;right:0;border-radius:10px;background:rgba(92,106,165,.22);border:2px solid var(--navy);z-index:5;pointer-events:none}
 .night .selbox{background:rgba(204,229,255,.2);border-color:#CCE5FF}
+@keyframes ledblink{0%,55%{opacity:1}56%,100%{opacity:.15}}
+.ledblink{animation:ledblink 1s steps(1) infinite}
+@media (prefers-reduced-motion:reduce){.ledblink{animation:none}}
