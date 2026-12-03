@@ -81,6 +81,7 @@ function sampleState() {
     dist: { dad: 'near', mom: 'near', nan: 'away' },
     mode: 'closest',
     cal: { google: true, apple: false },
+    alerts: { pee: 'silent', poop: 'vibrate' },
     busy: [
       { id: uid(), date: t, start: 11 * 60, end: 12 * 60 + 30, person: 'mom', what: 'Meeting', src: 'Google Calendar' },
       { id: uid(), date: addDays(t, 1), start: 9 * 60, end: 10 * 60, person: 'dad', what: 'Dentist', src: 'Google Calendar' },
@@ -105,6 +106,7 @@ function load() {
       weekPattern(weekday(d)).forEach(([a, b, p]) => S.blocks.push({ id: uid(), date: d, start: a, end: b, person: p }));
   }
   S.blocks = S.blocks.filter(b => dayDiff(b.date, t) <= 35 || dayDiff(t, b.date) <= 35);
+  if (!S.alerts) S.alerts = { pee: S.vibrateWet ? 'vibrate' : 'silent', poop: S.vibrate === false ? 'silent' : 'vibrate' };
 }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
@@ -116,13 +118,15 @@ function suggestionsFor(d) {
   let back = d; while (dayDiff(back, today()) < 0) back = addDays(back, -7);
   const weeks = [back, addDays(back, -7), addDays(back, -14)].map(blocksOn), mine = blocksOn(d);
   return weeks[0].filter(b => weeks.slice(1).some(w => w.some(x => x.start === b.start && x.end === b.end && x.person === b.person)))
-    .filter(b => !mine.some(x => x.start < b.end && b.start < x.end)) // a confirmed shift replaces the guess it overlaps
+    .filter(b => !mine.some(x => x.person === b.person && x.start < b.end && b.start < x.end)) // a confirmed shift replaces that person's guess
     .map(b => ({ id: 'sug-' + d + '-' + b.start, date: d, start: b.start, end: b.end, person: b.person, sug: true }));
 }
 const planFor = d => [...blocksOn(d), ...suggestionsFor(d)].sort((a, b) => a.start - b.start);
 const busyOn = d => (S.cal.google || S.cal.apple) ? S.busy.filter(b => b.date === d) : [];
 function isBusy(p, d = today(), m = nowMin()) { return busyOn(d).find(b => b.person === p && b.start <= m && m < b.end); }
-function onDutyAt(d = today(), m = nowMin()) { const b = blocksOn(d).find(b => b.start <= m && m < b.end); return b ? b.person : null; }
+function dutyAll(d = today(), m = nowMin()) { const on = blocksOn(d).filter(b => b.start <= m && m < b.end).map(b => b.person); return S.order.filter(p => on.includes(p)); }
+function onDutyAt(d = today(), m = nowMin()) { return dutyAll(d, m)[0] || null; }
+const nameList = ps => ps.map(p => p === S.me ? 'You' : PEOPLE[p].name).join(' and ');
 function nextShiftFor(p) {
   const t = today(), m = nowMin();
   for (let i = 0; i < 8; i++) {
@@ -143,12 +147,12 @@ function currentShiftFor(p) {
 /* ---------- Routing ---------- */
 function canBeAlerted(p) {
   if (isBusy(p)) return false;
-  if (PEOPLE[p].helper && onDutyAt() !== p) return false;
+  if (PEOPLE[p].helper && !dutyAll().includes(p)) return false;
   return true;
 }
 function pickTarget(declined = []) {
-  const duty = onDutyAt();
   const pool = S.order.filter(p => !declined.includes(p) && canBeAlerted(p));
+  const onNow = dutyAll(), duty = pool.find(p => onNow.includes(p)) || null;
   if (!pool.length) return { to: null, why: 'Nobody else is free, so everyone is alerted.' };
   if (S.mode === 'closest') {
     const ranked = pool.slice().sort((a, b) => DIST[S.dist[a]].m - DIST[S.dist[b]].m);
@@ -158,7 +162,8 @@ function pickTarget(declined = []) {
       return { to: d, why: 'Nobody is nearby, so it goes to ' + (d === duty ? 'whoever is on duty.' : 'the next person in line.') };
     }
     const tied = ranked.filter(p => Math.abs(DIST[S.dist[p]].m - DIST[S.dist[best]].m) < 3);
-    if (tied.length > 1 && duty && tied.includes(duty)) return { to: duty, why: 'About the same distance, so whoever is on duty gets it.' };
+    const tdu = tied.find(p => onNow.includes(p));
+    if (tied.length > 1 && tdu) return { to: tdu, why: 'About the same distance, so whoever is on duty gets it.' };
     return { to: best, why: (best === S.me ? "You're" : PEOPLE[best].name + ' is') + ' closest.' };
   }
   if (duty && pool.includes(duty)) return { to: duty, why: (duty === S.me ? "You're" : PEOPLE[duty].name + ' is') + ' on duty.' };
@@ -183,6 +188,7 @@ function setDiaper(kind, level = 0) {
   const prev = S.diaper;
   S.diaper = { kind, level, since: Date.now(), prev: kind === 'gas' ? prev : null };
   if (kind === 'poop') startAlert();
+  if (kind === 'pee') phoneAlert(S.alerts.pee, 'pee');
   save(); render();
 }
 function deviceButton() {
@@ -194,7 +200,7 @@ function deviceButton() {
   S.log.unshift({ at: Date.now(), by: who });
   if (S.pack.plates > 0) S.pack.plates--;
   save(); render();
-  toast(`Changed by ${nm(who)} on the device. Everyone's phone updated.`);
+  toast(`Diaper changed. Everyone's phone updated.`);
 }
 
 /* ---------- Diaper drawing ---------- */
@@ -218,13 +224,14 @@ function motif(kind, top, x0, x1, n) {
   }
   return out;
 }
-const LED = { clean: ['#4CC25E', 'green'], pee: ['#FFC21A', 'yellow'], gas: ['#7DB8F5', 'light blue'], poop: ['#E5383B', 'red'], off: [null, 'off'] };
-function ledIcon(c) {
-  return `<svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="#0E004A" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="#0E004A" stroke-width="1" opacity=".25"/><circle cx="22" cy="13" r="8" fill="${c}" opacity=".35"/><circle cx="22" cy="13" r="3.8" fill="${c}"/></svg>`;
+const LED = { clean: [null, 'off'], pair: ['#3D6BFF', 'blinking blue'], paired: ['#3D6BFF', 'blue for 3 seconds'], pee: ['#FFC21A', 'yellow'], gas: ['#E5383B', 'blinking red'], poop: ['#E5383B', 'solid red'], off: [null, 'off'] };
+function ledIcon(c, blink, bright) {
+  const light = c ? `<g class="${blink ? 'ledblink' : ''}"><circle cx="22" cy="13" r="${bright ? 10 : 8}" fill="${c}" opacity="${bright ? .5 : .35}"/><circle cx="22" cy="13" r="3.8" fill="${c}"/></g>` : '<circle cx="22" cy="13" r="3.8" fill="#D9DCE6" stroke="#B9BDCC" stroke-width="1"/>';
+  return `<svg viewBox="0 0 44 30" width="44" height="30" aria-hidden="true"><rect x="3" y="5" width="38" height="21" rx="10.5" fill="#fff" stroke="#0E004A" stroke-width="1.5"/><path d="M9,20 Q22,25 35,20" fill="none" stroke="#0E004A" stroke-width="1" opacity=".25"/>${light}</svg>`;
 }
 function lightLegend() {
-  const rows = [['clean', 'Green', 'Clean, and reading'], ['pee', 'Yellow', 'Wet. No alert yet'], ['gas', 'Light blue', 'Just gas. It fades'], ['poop', 'Red', 'Needs a change'], [null, 'Blinking blue', 'Pairing']];
-  return `<div class="legendl">${rows.map(([k, c, t]) => `<div>${ledIcon(k ? LED[k][0] : '#3D6BFF')}<span><b>${c}</b> ${t}</span></div>`).join('')}</div>`;
+  const rows = [[null, 0, 0, 'Off', 'Clean, and reading'], ['#FFC21A', 0, 0, 'Yellow', 'Wet. No alert unless you turn it on'], ['#E5383B', 1, 0, 'Blinking red', 'Gas. It fades on its own'], ['#E5383B', 0, 1, 'Solid red', 'Gas that stays means poop. Needs a change'], ['#3D6BFF', 1, 0, 'Blinking blue', 'Pairing, then blue for 3 seconds']];
+  return `<div class="legendl">${rows.map(([c, bl, br, name, t]) => `<div>${ledIcon(c, bl, br)}<span><b>${name}</b> ${t}</span></div>`).join('')}</div>`;
 }
 function diaperSVG(kind, level, night) {
   const id = 'd' + uid(), line = night ? '#CCE5FF' : '#0E004A';
@@ -271,10 +278,13 @@ function render() {
 
 /* ---------- Home ---------- */
 function dayBar(d = today(), withNow = true) {
-  const list = planFor(d);
+  const list = layoutCols(planFor(d));
   const pct = m => (m / 1440 * 100).toFixed(2) + '%';
-  const segs = list.map(b => `<span style="left:${pct(b.start)};width:${pct(b.end - b.start)};background:${PEOPLE[b.person].hex}"></span>`).join('');
-  const names = list.filter(b => b.end - b.start >= 150).map(b => `<span style="left:${pct((b.start + b.end) / 2)};transform:translateX(-50%)"><b>${PEOPLE[b.person].name}</b></span>`).join('');
+  // people on at the same time share the bar's height
+  const segs = list.map(b => `<span style="left:${pct(b.start)};width:${pct(b.end - b.start)};background:${PEOPLE[b.person].hex}${b.n > 1 ? `;top:${b.col * 100 / b.n}%;height:${100 / b.n}%` : ''}"></span>`).join('');
+  const groups = [];
+  list.forEach(b => { const g = groups.find(g => b.start < g.end && g.start < b.end); if (g) { g.end = Math.max(g.end, b.end); g.start = Math.min(g.start, b.start); if (!g.ps.includes(b.person)) g.ps.push(b.person); } else groups.push({ start: b.start, end: b.end, ps: [b.person] }); });
+  const names = groups.filter(g => g.end - g.start >= 150).map(g => `<span style="left:${pct((g.start + g.end) / 2)};transform:translateX(-50%);white-space:nowrap"><b>${g.ps.map(p => PEOPLE[p].name).join(' + ')}</b></span>`).join('');
   const ticks = [[0, '12a'], [360, '6a'], [720, '12p'], [1080, '6p'], [1440, '12a']]
     .map(([m, l]) => `<span style="left:${pct(m)};${m === 1440 ? 'transform:translateX(-100%)' : m ? 'transform:translateX(-50%)' : ''}">${l}</span>`).join('');
   return `<div class="dbar wrap"><div class="dbar" style="margin:0">${segs}</div>${withNow ? `<i style="left:${pct(nowMin())}"></i>` : ''}</div>
@@ -292,18 +302,22 @@ function statusWords() {
   }
   if (d.kind === 'gas') return ['Just gas', 'No change needed. Nobody gets an alert.'];
   if (d.kind === 'pee') return [d.level < .5 ? 'A little wet' : 'Wet', d.level < .5 ? 'Not time yet.' : 'Not time yet. Pee alone doesn’t send an alert.'];
-  return ['Clean', `Changed ${clock(S.lastChanged)} by ${nm(S.changedBy)}${S.changedHow === 'device' ? ', on the device' : ''}`];
+  return ['Clean', `Changed at ${clock(S.lastChanged)}`];
 }
 function homeView() {
   const night = isNight(), d = S.diaper, [word, hint] = statusWords();
-  const duty = onDutyAt(), cur = duty && currentShiftFor(duty), busy = duty && isBusy(duty);
+  const duties = dutyAll(), duty = duties[0] || null, cur = duty && currentShiftFor(duty), busy = duty && isBusy(duty);
   const mine = currentShiftFor(S.me), next = nextShiftFor(S.me);
   let dutyLine = 'Nobody is scheduled', dutySub = 'Alerts go to whoever is closest.';
-  if (duty) { dutyLine = `${duty === S.me ? 'You' : PEOPLE[duty].name}, until ${fmtEnd(cur.end)}`; dutySub = busy ? `${PEOPLE[duty].name} is busy until ${fmt(busy.end)} (${busy.src}). Alerts go to the next person.` : ''; }
+  if (duties.length > 1) {
+    dutyLine = nameList(duties);
+    const busyOnes = duties.filter(p => isBusy(p));
+    dutySub = duties.map(p => `${PEOPLE[p].name} until ${fmtEnd(currentShiftFor(p).end)}`).join(', ') + '.' + (busyOnes.length ? ` ${nameList(busyOnes)} ${busyOnes.length > 1 ? 'are' : 'is'} busy, so alerts skip them.` : ' Whoever is closest gets the alert.');
+  } else if (duty) { dutyLine = `${duty === S.me ? 'You' : PEOPLE[duty].name}, until ${fmtEnd(cur.end)}`; dutySub = busy ? `${PEOPLE[duty].name} is busy until ${fmt(busy.end)} (${busy.src}). Alerts go to the next person.` : ''; }
   let youT = "YOU'RE NEXT", youL = 'Nothing planned yet';
-  if (mine && duty === S.me) youT = "YOU'RE NEXT AFTER THIS";
+  if (mine && duties.includes(S.me)) youT = "YOU'RE NEXT AFTER THIS";
   else if (mine) { youT = "YOU'RE ON NOW"; youL = `Until ${fmtEnd(mine.end)}`; }
-  if (!(mine && duty !== S.me) && next) youL = `${dayLabel(next.date)}, ${fmt(next.start)} to ${fmtEnd(next.end)}`;
+  if (!(mine && !duties.includes(S.me)) && next) youL = `${dayLabel(next.date)}, ${fmt(next.start)} to ${fmtEnd(next.end)}`;
   const t = new Date();
   return `<div class="top"><h1 style="font-size:26px">Henry</h1><div class="row" style="gap:4px"><span class="r">${fmt(t.getHours() * 60 + t.getMinutes())}</span><button class="icon-btn" data-act="settings" aria-label="Settings">${ICONS.gear}</button></div></div>
   <div class="hero" id="heroBox">${diaperSVG(S.connected ? d.kind : 'off', d.level, night)}
@@ -311,19 +325,51 @@ function homeView() {
     ${d.kind === 'poop' && S.alert && S.alert.to === S.me && !S.alert.onIt ? `<button class="btn primary" style="margin-top:14px" data-act="openAlert">Open the alert</button>` : ''}
   </div>
   <div id="dutyBox">
-  <div class="glass"><div class="row"><span class="av" style="background:${duty ? PEOPLE[duty].hex : 'var(--track)'}">${duty ? PEOPLE[duty].name[0] : '?'}</span>
+  <div class="glass"><div class="row">${duty ? `<span class="avs">${duties.map(p => `<span class="av" style="background:${PEOPLE[p].hex}">${PEOPLE[p].name[0]}</span>`).join('')}</span>` : `<span class="av" style="background:var(--track)">?</span>`}
     <div><div class="tiny">On duty now</div><div class="who">${esc(dutyLine)}</div>${dutySub ? `<div class="meta">${esc(dutySub)}</div>` : ''}</div></div></div>
-  <div class="glass"><div class="row"><span class="av" style="background:${PEOPLE[S.me].hex}">${PEOPLE[S.me].name[0]}</span>
-    <div><div class="tiny">${youT}</div><div class="who">${esc(youL)}</div></div></div>${dayBar()}</div>
+  <div class="glass tappable" data-act="toSched" role="button" tabindex="0" aria-label="Open today's schedule"><div class="row"><span class="av" style="background:${PEOPLE[S.me].hex}">${PEOPLE[S.me].name[0]}</span>
+    <div class="grow"><div class="tiny">${youT}</div><div class="who">${esc(youL)}</div></div><span class="chev" aria-hidden="true">›</span></div>${dayBar()}</div>
   </div>`;
 }
 
 /* ---------- Alert (full screen, for the person it is routed to) ---------- */
 let alertHidden = false;
+/* A poop alert vibrates the phone until someone answers. iPhone Safari has no vibration API, so there it stays silent. */
+const canVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator;
+let buzzTimer = null;
+let audioCtx = null;
+function chime(kind) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = kind === 'poop' ? [660, 880, 660] : [520, 660];
+    notes.forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + i * 0.22;
+      o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+      o.start(t0); o.stop(t0 + 0.22);
+    });
+  } catch (e) {}
+}
+// what a phone does for an event: 'silent', 'sound', 'vibrate' or 'both'
+function phoneAlert(mode, kind) {
+  if (mode === 'vibrate' || mode === 'both') { if (canVibrate) try { navigator.vibrate(kind === 'poop' ? [500, 200, 500, 200, 500] : [200, 120, 200]); } catch (e) {} }
+  if (mode === 'sound' || mode === 'both') chime(kind);
+}
+function buzz(on) {
+  on = on && S.alerts.poop !== 'silent';
+  if (on && !buzzTimer) {
+    const go = () => phoneAlert(S.alerts.poop, 'poop');
+    go(); buzzTimer = setInterval(go, 8000);
+  } else if (!on && buzzTimer) {
+    clearInterval(buzzTimer); buzzTimer = null;
+    try { navigator.vibrate(0); } catch (e) {}
+  }
+}
 function renderAlert() {
   const el = $('#alert'), a = S.alert;
   const show = a && a.to === S.me && !a.onIt && S.diaper.kind === 'poop' && !alertHidden;
   el.classList.toggle('hidden', !show);
+  buzz(show);
   if (!show) return;
   const night = isNight();
   el.classList.toggle('night', night);
@@ -349,21 +395,34 @@ function scheduleView() {
   ${tip}
   <div class="dhead"><button class="arrow" data-act="prev" aria-label="Previous">‹</button><b>${label}</b><button class="arrow" data-act="next" aria-label="Next">›</button>
     <div class="seg"><button class="${wk ? '' : 'on'}" data-act="dayView">Day</button><button class="${wk ? 'on' : ''}" data-act="weekView">Week</button></div></div>
-  ${wk ? weekGrid() : dayGrid()}
+  <div id="swipeArea">${wk ? weekGrid() : dayGrid()}</div>
   <div class="legend"><i style="background:var(--mom)"></i>Mom <i style="background:var(--dad)"></i>Dad <i style="background:var(--nan)"></i>Nan <i class="hatch"></i>Busy (calendar) <i style="border:1.5px dashed var(--indigo);opacity:.6"></i>Suggested</div>`;
+}
+function layoutCols(list) {
+  // overlapping shifts sit side by side: give each a column within its group
+  const items = list.slice().sort((a, b) => a.start - b.start || a.end - b.end);
+  let group = [], colsEnd = [], groupEnd = -1;
+  const flush = () => { group.forEach(x => (x.n = colsEnd.length)); group = []; colsEnd = []; };
+  items.forEach(b => {
+    if (b.start >= groupEnd) { flush(); groupEnd = -1; }
+    let c = colsEnd.findIndex(e => e <= b.start); if (c < 0) { c = colsEnd.length; colsEnd.push(0); }
+    colsEnd[c] = b.end; b.col = c; group.push(b); groupEnd = Math.max(groupEnd, b.end);
+  });
+  flush();
+  return items;
 }
 function blockHTML(b, pxh, compact) {
   const top = b.start / 60 * pxh, h = (b.end - b.start) / 60 * pxh - 2;
-  const txt = compact ? (h > 14 ? PEOPLE[b.person].name : '') : `<b>${PEOPLE[b.person].name}${b.sug ? '?' : ''}</b>${h > 34 ? `${fmt(b.start)} to ${fmtEnd(b.end)}` : ''}`;
+  const txt = compact ? (h > 14 ? (b.n > 1 ? PEOPLE[b.person].name[0] : PEOPLE[b.person].name) : '') : `<b>${PEOPLE[b.person].name}${b.sug ? '?' : ''}</b>${h > 34 ? `${fmt(b.start)} to ${fmtEnd(b.end)}` : ''}`;
   const edges = b.sug ? '' : `<div class="edge t" data-edge="start"></div><div class="edge b" data-edge="end"></div>`;
-  return `<div class="blk ${b.sug ? 'sug' : ''}" data-id="${b.id}" data-date="${b.date}" style="top:${top}px;height:${h}px;background:${PEOPLE[b.person].hex}">${txt}${edges}</div>`;
+  return `<div class="blk ${b.sug ? 'sug' : ''}" data-id="${b.id}" data-date="${b.date}" style="top:${top}px;height:${h}px;background:${PEOPLE[b.person].hex};--c:${PEOPLE[b.person].hex}${b.n > 1 ? `;right:auto;left:calc(${b.col * 100 / b.n}% + ${b.col ? 1 : 0}px);width:calc(${100 / b.n}% - 1px)` : ''}">${txt}${edges}</div>`;
 }
 function busyHTML(b, pxh, compact) {
   const top = b.start / 60 * pxh, h = (b.end - b.start) / 60 * pxh - 2;
   return `<div class="busy" style="top:${top}px;height:${h}px" title="${esc(PEOPLE[b.person].name)} busy">${compact ? '' : `<b>${PEOPLE[b.person].name} busy</b>${esc(b.src)} · alerts go to the next person`}</div>`;
 }
 function dayGrid() {
-  const d = sched.date, list = planFor(d);
+  const d = sched.date, list = layoutCols(planFor(d));
   const hours = Array.from({ length: 13 }, (_, i) => i * 2).map(h => `<div class="hr" style="top:${h * PXH_DAY}px">${h === 24 ? '' : fmt(h * 60, true) + (h < 12 ? 'a' : 'p')}</div>`).join('');
   const now = d === today() ? `<div class="nowline" style="top:${nowMin() / 60 * PXH_DAY}px"></div>` : '';
   return `<div class="tl" id="tl"><div class="tl-inner" style="height:${24 * PXH_DAY}px">${hours}
@@ -372,7 +431,7 @@ function dayGrid() {
 function weekGrid() {
   const m = mondayOf(sched.date);
   const cols = Array.from({ length: 7 }, (_, i) => addDays(m, i)).map(d => {
-    const list = planFor(d);
+    const list = layoutCols(planFor(d));
     const nd = new Date(d + 'T12:00:00');
     return `<div class="wc"><button class="wd" data-act="openDay" data-date="${d}" style="width:100%">${nd.toLocaleDateString([], { weekday: 'narrow' })}<b class="${d === today() ? 'today' : ''}">${nd.getDate()}</b></button>
       <div class="wl lane" data-date="${d}" data-pxh="${PXH_WEEK}" style="height:${24 * PXH_WEEK}px">${list.map(b => blockHTML(b, PXH_WEEK, true)).join('')}${busyOn(d).map(b => busyHTML(b, PXH_WEEK, true)).join('')}
@@ -381,7 +440,24 @@ function weekGrid() {
   const hrs = `<div class="wc whrs"><div class="wd">&nbsp;<b>&nbsp;</b></div><div class="wl" style="height:${24 * PXH_WEEK}px">${[0, 6, 12, 18].map(h => `<span style="top:${h * PXH_WEEK}px">${h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</span>`).join('')}</div></div>`;
   return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded shifts are suggestions: double-tap one to confirm it, or double-tap and drag to confirm several.</div>`;
 }
+let swipe = null, swipeJustEnded = false;
+function onSwipeDown(e) {
+  if (e.target.closest('.edge') || sel || drag) return;
+  swipe = { x: e.clientX, y: e.clientY, t: Date.now() };
+}
+function onSwipeUp(e) {
+  if (!swipe || sel || drag) { swipe = null; return; }
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y; swipe = null;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  swipeJustEnded = true; setTimeout(() => (swipeJustEnded = false), 80);
+  clearTimeout(tapTimer);
+  sched.date = addDays(sched.date, (sched.view === 'week' ? 7 : 1) * (dx < 0 ? 1 : -1));
+  render();
+  const g = $('#swipeArea'); if (g) { g.classList.add(dx < 0 ? 'in-left' : 'in-right'); }
+}
 function afterSchedule(keep) {
+  const area = $('#swipeArea');
+  if (area) { area.addEventListener('pointerdown', onSwipeDown); area.addEventListener('pointerup', onSwipeUp); area.addEventListener('pointercancel', () => (swipe = null)); }
   const tl = $('#tl');
   if (tl) tl.scrollTop = keep != null ? keep : Math.max(0, (sched.date === today() ? nowMin() / 60 - 2 : 6) * PXH_DAY);
   $$('.lane').forEach(lane => {
@@ -393,7 +469,7 @@ function afterSchedule(keep) {
 let lastDown = { t: 0, x: 0, y: 0 }, tapTimer = null, sel = null, selJustEnded = false;
 function later(fn) { clearTimeout(tapTimer); tapTimer = setTimeout(fn, 320); } // wait to see if a second tap is coming
 function onLaneClick(e) {
-  if (dragJustEnded || selJustEnded) return;
+  if (dragJustEnded || selJustEnded || swipeJustEnded) return;
   const lane = e.currentTarget, blk = e.target.closest('.blk'), d = lane.dataset.date, pxh = +lane.dataset.pxh;
   if (e.target.closest('.busy')) { const b = busyOn(d)[0]; toast(`From ${b ? b.src : 'your calendar'}. Alerts skip that person while they're busy.`); return; }
   if (blk && blk.classList.contains('sug')) return later(() => toast('Suggested from past weeks. Double-tap to confirm it, or double-tap and drag to confirm several.'));
@@ -468,7 +544,7 @@ function onLaneDown(e) {
   }
   e.preventDefault(); e.stopPropagation();
   const blkEl = edge.closest('.blk'), lane = e.currentTarget, b = S.blocks.find(x => x.id === blkEl.dataset.id); if (!b) return;
-  const which = edge.dataset.edge, list = blocksOn(b.date);
+  const which = edge.dataset.edge, list = blocksOn(b.date).filter(x => x.id === b.id || x.end <= b.start || x.start >= b.end);
   const neighbor = which === 'end' ? list.find(x => x.start === b.end && x.id !== b.id) : list.find(x => x.end === b.start && x.id !== b.id);
   const after = list.find(x => x.start >= b.end && x.id !== b.id), before = [...list].reverse().find(x => x.end <= b.start && x.id !== b.id);
   drag = { b, which, neighbor, lane, pxh: +lane.dataset.pxh, y0: e.clientY, orig: b[which], nOrig: neighbor ? neighbor[which === 'end' ? 'start' : 'end'] : null,
@@ -505,29 +581,39 @@ function onDragEnd() {
 function editShift(b, d, startMin) {
   const isNew = !b;
   const draft = b ? { ...b } : { date: d || sched.date, start: startMin ?? 9 * 60, end: Math.min(1440, (startMin ?? 9 * 60) + 120), person: S.me };
+  const people = [draft.person];
   const draw = () => {
-    $('#sheetCard').innerHTML = `<h2>${isNew ? 'Add a shift' : 'Edit shift'}</h2><div class="meta">${dayLabel(draft.date, true)}. If shifts overlap, the new one wins.</div>
-      <div class="pick">${S.order.map(p => `<button class="${draft.person === p ? 'on' : ''}" data-p="${p}">${PEOPLE[p].name}</button>`).join('')}</div>
+    $('#sheetCard').innerHTML = `<h2>${isNew ? 'Add a shift' : 'Edit shift'}</h2><div class="meta">${dayLabel(draft.date, true)}. Pick one person or more. More than one can be on at the same time.</div>
+      <div class="pick">${S.order.map(p => `<button class="${people.includes(p) ? 'on' : ''}" data-p="${p}" aria-pressed="${people.includes(p)}">${PEOPLE[p].name}</button>`).join('')}</div>
       <div class="stepper"><span>Starts ${fmt(draft.start)}</span><div><button data-s="-1">−</button><button data-s="1">+</button></div></div>
       <div class="stepper"><span>Ends ${fmtEnd(draft.end)}</span><div><button data-e="-1">−</button><button data-e="1">+</button></div></div>
       <button class="btn primary" data-save>Save</button>${isNew ? '' : '<button class="btn soft" data-del>Remove this shift</button>'}<button class="btn soft" data-close>Cancel</button>`;
   };
   openSheet(draw, e => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.p) draft.person = t.dataset.p;
+    if (t.dataset.p) { const i = people.indexOf(t.dataset.p); if (i < 0) people.push(t.dataset.p); else if (people.length > 1) people.splice(i, 1); }
     if (t.dataset.s) draft.start = Math.max(0, Math.min(draft.end - SNAP, draft.start + 30 * t.dataset.s));
     if (t.dataset.e) draft.end = Math.min(1440, Math.max(draft.start + SNAP, draft.end + 30 * t.dataset.e));
     if (t.hasAttribute('data-save')) {
-      // carve the new shift out of anything it overlaps, so a day never has two people on at once
-      const others = S.blocks.filter(x => x.date === draft.date && (!b || x.id !== b.id));
-      const keep = [];
-      others.forEach(x => {
-        if (x.end <= draft.start || x.start >= draft.end) return keep.push(x);
-        if (x.start < draft.start) keep.push({ ...x, end: draft.start });
-        if (x.end > draft.end) keep.push({ ...x, id: uid(), start: draft.end });
+      // each person gets their own shift; it only replaces that same person's overlapping time
+      const ids = b ? [b.id] : [];
+      let blocks = S.blocks.filter(x => !b || x.id !== b.id);
+      const order = b && people.includes(b.person) ? [b.person, ...people.filter(p => p !== b.person)] : people;
+      order.forEach((p, i) => {
+        const nb = { ...draft, person: p, id: i === 0 && b ? b.id : uid() };
+        const keep = [];
+        blocks.forEach(x => {
+          if (x.date !== nb.date || x.person !== p || x.end <= nb.start || x.start >= nb.end) return keep.push(x);
+          if (x.start < nb.start) keep.push({ ...x, end: nb.start });
+          if (x.end > nb.end) keep.push({ ...x, id: uid(), start: nb.end });
+        });
+        // join it with that person's shifts it touches, so one shift doesn't show as three pieces
+        const touch = keep.filter(x => x.date === nb.date && x.person === p && (x.end === nb.start || x.start === nb.end));
+        touch.forEach(x => { nb.start = Math.min(nb.start, x.start); nb.end = Math.max(nb.end, x.end); });
+        blocks = keep.filter(x => !touch.includes(x)).concat([nb]);
       });
-      S.blocks = S.blocks.filter(x => x.date !== draft.date).concat(keep, [{ ...draft, id: b ? b.id : uid() }]);
-      closeSheet(); save(); render(); toast('Saved.'); return;
+      S.blocks = blocks;
+      closeSheet(); save(); render(); toast(people.length > 1 ? `Saved. ${nameList(people)} are both on.`.replace('both', people.length > 2 ? 'all' : 'both') : 'Saved.'); return;
     }
     if (t.hasAttribute('data-del')) { S.blocks = S.blocks.filter(x => x.id !== b.id); closeSheet(); save(); render(); toast('Shift removed.'); return; }
     if (t.hasAttribute('data-close')) { closeSheet(); return; }
@@ -537,11 +623,11 @@ function editShift(b, d, startMin) {
 
 /* ---------- Team ---------- */
 function teamView() {
-  const duty = onDutyAt();
+  const duties = dutyAll();
   const rows = S.order.map((p, i) => {
     const dk = S.dist[p];
     return `<div class="lrow"><span class="tiny" style="width:12px;font-size:14px">${i + 1}</span><span class="av" style="background:${PEOPLE[p].hex}">${PEOPLE[p].name[0]}</span>
-      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}${p === duty ? ' <span class="dutytag">On duty</span>' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
+      <div class="grow"><div class="who" style="font-size:15px">${PEOPLE[p].name}${p === S.me ? ' (you)' : ''}${duties.includes(p) ? ' <span class="dutytag">On duty</span>' : ''}</div><div class="meta">${PEOPLE[p].role}${isBusy(p) ? ' · busy now' : ''}</div></div>
       <button class="dist ${dk === 'away' ? 'away' : ''}" data-act="dist" data-p="${p}" aria-label="Distance for ${PEOPLE[p].name}"><i></i>${DIST[dk].label}</button>
       <div style="display:flex;flex-direction:column;gap:4px"><button class="mini" data-act="up" data-p="${p}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button class="mini" data-act="down" data-p="${p}" ${i === S.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button></div></div>`;
   }).join('');
@@ -553,7 +639,7 @@ function teamView() {
     <div class="small" style="margin-top:6px"><b style="color:var(--ink)">Right now:</b> ${t.to ? (t.to === S.me ? 'you' : PEOPLE[t.to].name) : 'everyone'}. ${esc(t.why)}</div></div>
   <div class="glass"><div class="tiny">Backup order</div>${rows}
     <div class="small" style="margin-top:6px">If nobody answers within 2 minutes, it goes down the list. Nan is only alerted when she's on the schedule. Tap a distance to pretend someone moved.</div></div>
-  <div class="glass"><div class="row"><span class="devic">${ledIcon(S.connected ? '#4CC25E' : '#C9CCD8')}</span>
+  <div class="glass"><div class="row"><span class="devic">${S.connected ? ledIcon(LED[S.diaper.kind] ? LED[S.diaper.kind][0] : null, S.diaper.kind === 'gas', S.diaper.kind === 'poop') : ledIcon(null)}</span>
     <div class="grow"><div class="who" style="font-size:15px">Henry's device</div><div class="meta">${S.connected ? `Connected · ${S.battery}% battery` : 'Not connected'}</div></div></div></div>`;
 }
 
@@ -564,6 +650,7 @@ function settingsView() {
   return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
   ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
   ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div>`)}
+  ${sec('What your phone does', [['pee', 'When it\'s wet (pee)'], ['poop', 'When it needs a change (poop)']].map(([k, label]) => `<div class="sr col"><span>${label}</span><div class="seg wide">${[['silent', 'Silent'], ['sound', 'Sound'], ['vibrate', 'Vibrate'], ['both', 'Both']].map(([m, t]) => `<button class="${S.alerts[k] === m ? 'on' : ''}" data-act="alertMode" data-k="${k}" data-m="${m}">${t}</button>`).join('')}</div></div>`).join('') + `<div class="sr"><small style="color:var(--sub)">A poop alert always fills the screen. ${canVibrate ? 'Vibrate works on Android.' : 'This browser can\'t vibrate (iPhone Safari doesn\'t allow it), so use Sound.'}</small></div>`)}
   ${sec('Calendars', `<button class="sr" data-act="cal" data-c="google"><span>Google Calendar</span>${tog(S.cal.google)}</button><button class="sr" data-act="cal" data-c="apple"><span>Apple Calendar</span>${tog(S.cal.apple)}</button>`)}
   ${sec('Night', `<div class="sr"><span>Night mode</span><div class="seg">${['auto', 'on', 'off'].map(n => `<button class="${S.night === n ? 'on' : ''}" data-act="night" data-n="${n}">${n === 'auto' ? 'After dark' : n[0].toUpperCase() + n.slice(1)}</button>`).join('')}</div></div>`)}
   ${sec('Daycare', `<button class="sr" data-act="daycare"><span>Connect a daycare</span><span>${S.daycare ? 'Connected' : 'Add ›'}</span></button>`)}
@@ -589,11 +676,11 @@ const W = [
   { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on your baby.' },
   { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, r: 'Phone with the Bluetooth toggle', cta: 'Turn on' },
   { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', r: 'Close-up: thumb holding the button, light blinking blue', search: true },
-  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby.", r: 'Device with a steady light and a check mark', connected: true },
+  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby. The light stays blue for 3 seconds, then turns off.", r: 'Device with a solid blue light and a check mark', connected: true },
   { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
   { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces your baby.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
   { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
-  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. Green means it's reading and your baby is clean. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device glowing green', cta: 'Looks good', lights: true },
+  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. When your baby is clean, the light is off. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device light off', cta: 'Looks good', lights: true },
   { coach: '#heroBox', h: "Your baby's diaper", b: 'This is your baby\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
   { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
   { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When your baby needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
@@ -669,6 +756,7 @@ document.addEventListener('click', e => {
     settings: () => { sub = 'settings'; render(); $('#screen').scrollTop = 0; },
     closeSettings: () => { sub = null; render(); },
     toTeam: () => { sub = null; tab = 'team'; render(); },
+    toSched: () => { sub = null; tab = 'schedule'; sched.date = today(); sched.view = 'day'; render(); $('#screen').scrollTop = 0; },
     openAlert: () => { alertHidden = false; render(); },
     onIt: () => { S.alert.onIt = S.me; save(); render(); toast("Everyone sees you're on it. Press the device button when you're done."); },
     cant: () => {
@@ -688,6 +776,7 @@ document.addEventListener('click', e => {
     down: () => { const i = S.order.indexOf(a.dataset.p); if (i < S.order.length - 1) { [S.order[i + 1], S.order[i]] = [S.order[i], S.order[i + 1]]; save(); render(); } },
     invite: () => toast('In the real app this texts them a link to join Henry\'s team.'),
     cal: () => { S.cal[a.dataset.c] = !S.cal[a.dataset.c]; save(); render(); },
+    alertMode: () => { S.alerts[a.dataset.k] = a.dataset.m; save(); render(); phoneAlert(a.dataset.m, a.dataset.k); },
     night: () => { S.night = a.dataset.n; save(); render(); },
     daycare: () => { S.daycare = !S.daycare; save(); render(); toast(S.daycare ? 'Pretend daycare connected. Teachers would see Henry on their room tablet.' : 'Daycare disconnected.'); },
     walk: () => startWalk(),
