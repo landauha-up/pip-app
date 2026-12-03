@@ -4,7 +4,7 @@
    State lives only in this browser (localStorage). The device and Bluetooth distances are
    simulated: see Settings > Try it out, and tap a distance on the Team page. */
 
-const APP = '[App name]';          // placeholder until the new name is chosen
+const APP = 'Pip';                 // the app's name
 const KEY = 'diaper-app-v6';
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScaP8q5moJUXdaTbvfv9TCxrhUsxv41jsvfjWMHsFe-kJBadw/viewform';
 const PASS_AFTER = 120;            // seconds before an unanswered alert passes on
@@ -124,7 +124,10 @@ function suggestionsFor(d) {
 const planFor = d => [...blocksOn(d), ...suggestionsFor(d)].sort((a, b) => a.start - b.start);
 const busyOn = d => (S.cal.google || S.cal.apple) ? S.busy.filter(b => b.date === d) : [];
 function isBusy(p, d = today(), m = nowMin()) { return busyOn(d).find(b => b.person === p && b.start <= m && m < b.end); }
-function dutyAll(d = today(), m = nowMin()) { const on = blocksOn(d).filter(b => b.start <= m && m < b.end).map(b => b.person); return S.order.filter(p => on.includes(p)); }
+const ADMIN = Object.keys(PEOPLE).find(p => PEOPLE[p].role === 'Admin');
+// with no confirmed shift at that time, the admin is on duty by default (faded suggestions don't count until confirmed)
+function isDefaultDuty(d = today(), m = nowMin()) { return !blocksOn(d).some(b => b.start <= m && m < b.end); }
+function dutyAll(d = today(), m = nowMin()) { if (isDefaultDuty(d, m)) return [ADMIN]; const on = blocksOn(d).filter(b => b.start <= m && m < b.end).map(b => b.person); return S.order.filter(p => on.includes(p)); }
 function onDutyAt(d = today(), m = nowMin()) { return dutyAll(d, m)[0] || null; }
 const nameList = ps => ps.map(p => p === S.me ? 'You' : PEOPLE[p].name).join(' and ');
 function nextShiftFor(p) {
@@ -141,6 +144,7 @@ function nextShiftFor(p) {
 }
 function currentShiftFor(p) {
   const b = blocksOn(today()).find(b => b.person === p && b.start <= nowMin() && nowMin() < b.end);
+  if (!b && p === ADMIN && isDefaultDuty()) { const nx = blocksOn(today()).find(x => x.start > nowMin()); return { start: nowMin(), end: nx ? nx.start : 1440, byDefault: true }; }
   return b || null;
 }
 
@@ -313,7 +317,8 @@ function homeView() {
     dutyLine = nameList(duties);
     const busyOnes = duties.filter(p => isBusy(p));
     dutySub = duties.map(p => `${PEOPLE[p].name} until ${fmtEnd(currentShiftFor(p).end)}`).join(', ') + '.' + (busyOnes.length ? ` ${nameList(busyOnes)} ${busyOnes.length > 1 ? 'are' : 'is'} busy, so alerts skip them.` : ' Whoever is closest gets the alert.');
-  } else if (duty) { dutyLine = `${duty === S.me ? 'You' : PEOPLE[duty].name}, until ${fmtEnd(cur.end)}`; dutySub = busy ? `${PEOPLE[duty].name} is busy until ${fmt(busy.end)} (${busy.src}). Alerts go to the next person.` : ''; }
+  } else if (duty && cur && cur.byDefault) { dutyLine = `${duty === S.me ? 'You' : PEOPLE[duty].name}, by default`; dutySub = busy ? `${PEOPLE[duty].name} is busy until ${fmt(busy.end)} (${busy.src}). Alerts go to the next person.` : 'No confirmed shift right now, so the admin is on duty.'; }
+  else if (duty) { dutyLine = `${duty === S.me ? 'You' : PEOPLE[duty].name}, until ${fmtEnd(cur.end)}`; dutySub = busy ? `${PEOPLE[duty].name} is busy until ${fmt(busy.end)} (${busy.src}). Alerts go to the next person.` : ''; }
   let youT = "YOU'RE NEXT", youL = 'Nothing planned yet';
   if (mine && duties.includes(S.me)) youT = "YOU'RE NEXT AFTER THIS";
   else if (mine) { youT = "YOU'RE ON NOW"; youL = `Until ${fmtEnd(mine.end)}`; }
@@ -379,7 +384,7 @@ function renderAlert() {
     <div class="spacer"></div>
     <div class="hero" style="margin:0">${diaperSVG('poop', 1, night)}</div>
     <div class="word">Henry needs a change</div>
-    <div class="hint">${night ? 'Silent alert. ' : ''}Press the device button when you're done.</div>
+    <div class="hint">${{ silent: 'Silent alert. ', sound: 'Alert with sound. ', vibrate: 'Vibrating alert. ', both: 'Sound and vibrating alert. ' }[S.alerts.poop] || ''}Press the device button when you're done.</div>
     <div class="spacer"></div>
     <div class="actions"><button class="btn primary" data-act="onIt">I'm on it</button>
     <button class="btn outline" data-act="cant">Can't right now</button></div>
@@ -396,6 +401,7 @@ function scheduleView() {
   <div class="dhead"><button class="arrow" data-act="prev" aria-label="Previous">‹</button><b>${label}</b><button class="arrow" data-act="next" aria-label="Next">›</button>
     <div class="seg"><button class="${wk ? '' : 'on'}" data-act="dayView">Day</button><button class="${wk ? 'on' : ''}" data-act="weekView">Week</button></div></div>
   <div id="swipeArea">${wk ? weekGrid() : dayGrid()}</div>
+  ${!wk && suggestionsFor(d).length ? `<div class="small" style="margin-top:6px"><b style="color:var(--ink)">Not confirmed yet.</b> Until someone confirms, ${PEOPLE[ADMIN].name} (admin) is on duty for any time without a confirmed shift.</div>` : ''}
   <div class="legend"><i style="background:var(--mom)"></i>Mom <i style="background:var(--dad)"></i>Dad <i style="background:var(--nan)"></i>Nan <i class="hatch"></i>Busy (calendar) <i style="border:1.5px dashed var(--indigo);opacity:.6"></i>Suggested</div>`;
 }
 function layoutCols(list) {
@@ -438,7 +444,7 @@ function weekGrid() {
       ${d === today() ? `<div class="nowline" style="left:0;top:${nowMin() / 60 * PXH_WEEK}px"></div>` : ''}</div></div>`;
   }).join('');
   const hrs = `<div class="wc whrs"><div class="wd">&nbsp;<b>&nbsp;</b></div><div class="wl" style="height:${24 * PXH_WEEK}px">${[0, 6, 12, 18].map(h => `<span style="top:${h * PXH_WEEK}px">${h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</span>`).join('')}</div></div>`;
-  return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded shifts are suggestions: double-tap one to confirm it, or double-tap and drag to confirm several.</div>`;
+  return `<div class="week">${hrs}${cols}</div><div class="small" style="margin-top:6px">Tap a day for detail. Faded shifts are suggestions: double-tap one to confirm it, or double-tap and drag to confirm several. Until they're confirmed, ${PEOPLE[ADMIN].name} (admin) is on duty by default.</div>`;
 }
 let swipe = null, swipeJustEnded = false;
 function onSwipeDown(e) {
