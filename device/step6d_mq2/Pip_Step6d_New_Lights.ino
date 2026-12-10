@@ -8,7 +8,7 @@
 //   YELLOW         = wet (the phone only vibrates if I turn that on in the app)
 //   BLINKING RED   = gas sensed (Pip is waiting to see if it stays)
 //   SOLID RED      = gas that stays = poop, needs a change (the real alert; the phone vibrates)
-//   BLINKING BLUE  = pairing (hold the Diaper changed button 3 seconds, or just turn Pip on). Blue wins over red.
+//   BLINKING BLUE  = pairing (hold the Diaper changed button 3 seconds, or just turn Pip on). Blue wins over blinking red; solid red wins over everything.
 //   BLUE 3 sec     = paired with a phone, then off
 //   Gas AND wet at the same time: the light blinks red and yellow.
 // My demo shortcuts: type g, w or p in the Serial Monitor, or tap the DEMO ONLY buttons in the app.
@@ -83,9 +83,9 @@ void setColor(int r, int g, int b) {        // sends one color to my RGB light (
 
 void showLight() {                          // picks ONE color from what Pip knows right now (I call this every loop so blinking works)
   bool blinkOn = (millis() / 400) % 2;      // flips on and off about every half second, for the blinking colors
-  if (pairMode == 1) setColor(0, 0, blinkOn ? 255 : 0);  // pairing: blinking blue, wins over everything (I'm holding the button on purpose)
-  else if (pairMode == 2) setColor(0, 0, 255);  // just paired: solid blue for 3 seconds, also wins
-  else if (poop) setColor(255, 0, 0);       // gas that stayed = poop: solid red
+  if (poop) setColor(255, 0, 0);            // gas that stayed = poop: solid red, wins over everything
+  else if (pairMode == 1) setColor(0, 0, blinkOn ? 255 : 0);  // pairing: blinking blue, wins over blinking red
+  else if (pairMode == 2) setColor(0, 0, 255);  // just paired: solid blue for 3 seconds, also wins over blinking red
   else if (gasOn) {                         // gas sensed, not poop yet: blinking red
     if (blinkOn) setColor(255, 0, 0);       // the "on" half: red
     else if (wetOn) setColor(255, 110, 0);  // the "off" half shows yellow if it is wet too
@@ -328,6 +328,10 @@ void setup() {                              // start of setup
   pinMode(RED_PIN, OUTPUT);               // the red leg pin sends power out
   pinMode(GREEN_PIN, OUTPUT);             // the green leg pin sends power out
   pinMode(BLUE_PIN, OUTPUT);              // the blue leg pin sends power out
+  setColor(255, 0, 0); delay(700);          // LIGHT TEST: red for a moment
+  setColor(0, 255, 0); delay(700);          // LIGHT TEST: green (only used to mix yellow)
+  setColor(0, 0, 255); delay(700);          // LIGHT TEST: blue. If I don't see blue here, my blue leg wire (D5) is loose or in the wrong hole
+  setColor(0, 0, 0);                        // light test done
   pairAt = millis();                        // Pip starts out looking for a phone (blinking blue)
   showLight();                            // start the light
   pinMode(CANT_BTN, INPUT_PULLUP);          // the "Can't right now" pin listens, using the Nano's built-in resistor
