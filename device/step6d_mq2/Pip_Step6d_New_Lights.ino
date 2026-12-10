@@ -20,7 +20,7 @@
 const unsigned long POOP_MS = 20000UL;      // how long gas has to stay high before I call it poop (20 seconds)
 const unsigned long PASS_MS = 90000UL;      // how long the alert waits for an answer before it goes to the next person (90 seconds)
 const bool NEED_MOISTURE_TOO = false;       // false = gas alone can mean poop, true = poop needs gas AND moisture
-const int GAS_RISE = 80;                    // how far the gas number has to climb above clean air to count as gas
+const int GAS_RISE = 60;                    // how far the gas number has to climb above clean air to count as gas
 const int WET_CHANGE = 100;                 // how far the moisture number has to move from dry to count as wet
 const unsigned long WARMUP_MS = 90000UL;    // how long I let the gas sensor heat up before Pip starts watching (90 seconds)
 const unsigned long REARM_MS = 15000UL;     // after "Diaper changed", how long I give myself to move the sanitizer away and wipe the probe (15 seconds)
