@@ -22,9 +22,9 @@ Henry, Mom, Dad and Nan are a pretend family. No real baby, health or personal d
 The device is simulated in **Settings > Try it out**: pee a little, pee more, gas, poop (sends an alert), the other person answers or passes, press the device button, and disconnect. On the Team page, tap a person's distance (Nearby, In the house, Away) to pretend they moved. Settings > Reset sample data starts over.
 
 ## Physical device
-The working Arduino prototype of the device (circuit guide and commented code) is in [`device/`](device/README.md).
+The working Arduino prototype of the device (circuit guide and commented code) is in [`device/`](device/README.md). The final CCS811 device can link to this app over Wi-Fi or a USB cable: Settings > Real device (see `device/README.md`, Step 10).
 
 ## Files
-Plain HTML, CSS and JavaScript, with no build step: `index.html`, `style.css`, `app.js`.
+Plain HTML, CSS and JavaScript, with no build step: `index.html`, `style.css`, `app.js`. `vendor/mqtt.min.js` (MQTT.js 5, MIT license) is loaded only when the Wi-Fi device link is turned on.
 
 AI use: built with Claude Code from Hannah's PRD, brand guide and approved screens.
