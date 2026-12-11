@@ -67,6 +67,7 @@ const char* PIP_CODE = "henry-pip-7q2x";     // my Pip's code. It MUST match PIP
 const char* BROKER = "broker.hivemq.com";    // the free public MQTT server (the app uses the same one)
 const int BROKER_PORT = 1883;                // the server's door for boards like mine
 const bool USE_MQ2 = true;                   // true = my OLD BIG gas sensor (MQ-2, AO on A0). false = the small CCS811 (A4/A5)
+const bool PAD_DIRECT = false;               // true = the water pad's 2 pins go straight to A1 and GND (no little blue board). false = through the blue board (AO to A1)
 const bool USE_MOISTURE = true;              // true = read the moisture probe on A1 for yellow (keep it dry at start). false = only the "w" key
 const int WET_CHANGE = 100;                  // how far the moisture number has to move from dry to count as wet
 const int GAS_RISE = 50;                     // how far TVOC (ppb) has to climb above normal air to count as gas (low = easy to set off). Too jumpy? raise it. Misses sanitizer? lower it
@@ -147,6 +148,7 @@ void tellApp(const char* event) {            // sends one event to my app, both 
 
 // ---------- the light ----------
 int readMoist() {                            // reads the moisture probe 8 times and averages, so one jumpy reading can't fool me
+  if (PAD_DIRECT) return digitalRead(WET_PIN) == HIGH ? 1023 : 0;  // pad alone: dry = 1023, water joins the lines to GND = 0
   long sum = 0;                              // running total
   for (int i = 0; i < 8; i++) sum += analogRead(WET_PIN);  // 8 readings
   return sum / 8;                            // the average
@@ -251,6 +253,7 @@ void setup() {                               // runs once when Pip turns on
   pinMode(RED_PIN, OUTPUT);                  // the red leg pin sends power out
   pinMode(GREEN_PIN, OUTPUT);                // the green leg pin sends power out
   pinMode(BLUE_PIN, OUTPUT);                 // the blue leg pin sends power out
+  if (PAD_DIRECT) pinMode(WET_PIN, INPUT_PULLUP);  // pad alone: the Nano's built-in resistor holds A1 high until water touches the lines
   pinMode(CHANGED_BTN, INPUT_PULLUP);        // the button pin listens, using the Nano's built-in resistor
   colorCheck();                              // blink red, green, blue twice so I know all three colors work
   setColor(0, 0, 255);                       // blue while I start up
