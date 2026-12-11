@@ -1,7 +1,7 @@
 // Pip Step 9: my CCS811 gas sensor + my RGB light (Hannah Landau, IPD 5510)
 // This step is only the new small gas sensor and the light. No Wi-Fi app yet.
 // Board: Arduino Nano 33 IoT. Sensor: SparkFun CCS811 Air Quality Breakout (SEN-14193).
-// Library I need: "SparkFun CCS811 Arduino Library" (Tools > Manage Libraries > search "SparkFun CCS811" > Install).
+// No extra library needed for the sensor: the CCS811 code is built into this sketch (MiniCCS811 below).
 //
 // My wiring (picture: Step9_CCS811_RGB_wiring.png):
 //   CCS811 3.3V -> 3.3V + rail     CCS811 GND -> GND - rail
@@ -22,7 +22,44 @@
 //   c = diaper changed    b = show pairing again
 
 #include <Wire.h>                            // the Nano's I2C wires (SDA on A4, SCL on A5)
-#include <SparkFunCCS811.h>                  // SparkFun's code for talking to the CCS811
+
+// ---------- my own tiny CCS811 reader (no SparkFun library needed; it wouldn't compile on my Nano) ----------
+class MiniCCS811 {                           // talks to the CCS811 straight over I2C
+ public:
+  MiniCCS811(uint8_t a) : addr(a) {}         // remember the sensor's address (0x5B)
+  bool begin() {                             // wakes the sensor up; true if it answered
+    uint8_t reset[] = {0x11, 0xE5, 0x72, 0x8A};  // the sensor's "software reset" code
+    writeReg(0xFF, reset, 4); delay(5);      // reset it so it always starts the same way
+    if (readByte(0x20) != 0x81) return false;  // register 0x20 always holds 0x81 on a real CCS811
+    if (!(readByte(0x00) & 0x10)) return false;  // no valid app firmware inside
+    Wire.beginTransmission(addr); Wire.write(0xF4); Wire.endTransmission();  // APP_START: switch from boot mode to measuring mode
+    delay(2);                                // give it a moment
+    uint8_t mode = 0x10;                     // drive mode 1 = a new reading every second
+    writeReg(0x01, &mode, 1);                // MEAS_MODE register
+    return !(readByte(0x00) & 0x01);         // true if the error bit is clear
+  }
+  bool dataAvailable() { return readByte(0x00) & 0x08; }  // STATUS bit 3 = a new reading is ready
+  void readAlgorithmResults() {              // reads eCO2 and TVOC (register 0x02, 4 bytes)
+    Wire.beginTransmission(addr); Wire.write(0x02); Wire.endTransmission();
+    Wire.requestFrom(addr, (uint8_t)4);      // ask for 4 bytes
+    if (Wire.available() < 4) return;        // didn't get them
+    co2 = (Wire.read() << 8) | Wire.read();  // eCO2 (ppm)
+    tvoc = (Wire.read() << 8) | Wire.read(); // TVOC (ppb)
+  }
+  uint16_t getTVOC() { return tvoc; }        // the gas number Pip uses
+  uint16_t getCO2() { return co2; }          // not used, but handy
+  bool checkForStatusError() { return readByte(0x00) & 0x01; }  // STATUS bit 0 = error
+ private:
+  uint8_t addr; uint16_t tvoc = 0, co2 = 0;  // address and the latest numbers
+  uint8_t readByte(uint8_t reg) {            // reads one register
+    Wire.beginTransmission(addr); Wire.write(reg); Wire.endTransmission();
+    Wire.requestFrom(addr, (uint8_t)1);
+    return Wire.available() ? Wire.read() : 0;
+  }
+  void writeReg(uint8_t reg, uint8_t* d, uint8_t n) {  // writes bytes to a register
+    Wire.beginTransmission(addr); Wire.write(reg); for (uint8_t i = 0; i < n; i++) Wire.write(d[i]); Wire.endTransmission();
+  }
+};
 
 // ---------- settings I can change ----------
 const int GAS_RISE = 150;                    // how far TVOC (ppb) has to climb above clean air to count as gas. Too jumpy? raise it. Misses sanitizer? lower it
@@ -43,7 +80,7 @@ const int BLUE_PIN = 5;                      // blue leg of the RGB light (throu
 const int CHANGED_BTN = 7;                   // the Diaper changed button (fine if it isn't plugged in yet)
 
 // ---------- what Pip remembers ----------
-CCS811 ccs(0x5B);                            // my CCS811 lives at I2C address 0x5B (SparkFun's default)
+MiniCCS811 ccs(0x5B);                            // my CCS811 lives at I2C address 0x5B (SparkFun's default)
 bool ccsOK = false;                          // true once the Nano has found the sensor
 int tvoc = 0;                                // the newest TVOC number from the sensor (ppb)
 int cleanAir = 0;                            // what TVOC reads in clean air (Pip learns this)

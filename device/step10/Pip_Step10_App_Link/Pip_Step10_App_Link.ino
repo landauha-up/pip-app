@@ -4,7 +4,7 @@
 //               with my app open and "Over Wi-Fi" turned on gets it.
 //   Over USB:   Pip also prints each event as a line like {"pip":"gas"}. In Chrome on my laptop, my app
 //               can read these through the USB cable ("By USB cable" in Settings). Backup if Wi-Fi fails.
-// Libraries I need (Tools > Manage Libraries): "SparkFun CCS811 Arduino Library", "WiFiNINA", "ArduinoMqttClient".
+// Libraries I need (Tools > Manage Libraries): "WiFiNINA", "ArduinoMqttClient".
 //
 // Wi-Fi: the Nano 33 IoT only joins plain 2.4 GHz password Wi-Fi. School Wi-Fi with a login page won't work,
 // so I use my phone's hotspot (iPhone: Settings > Personal Hotspot > turn on "Maximize Compatibility").
@@ -18,9 +18,46 @@
 // Keys in the Serial Monitor: g = fake gas, w = fake wet, p = poop, c = diaper changed, b = pairing
 
 #include <Wire.h>                            // the Nano's I2C wires (SDA on A4, SCL on A5)
-#include <SparkFunCCS811.h>                  // SparkFun's code for talking to the CCS811
 #include <WiFiNINA.h>                        // the Nano 33 IoT's Wi-Fi chip
 #include <ArduinoMqttClient.h>               // sends messages to the MQTT server my app listens to
+
+// ---------- my own tiny CCS811 reader (no SparkFun library needed; it wouldn't compile on my Nano) ----------
+class MiniCCS811 {                           // talks to the CCS811 straight over I2C
+ public:
+  MiniCCS811(uint8_t a) : addr(a) {}         // remember the sensor's address (0x5B)
+  bool begin() {                             // wakes the sensor up; true if it answered
+    uint8_t reset[] = {0x11, 0xE5, 0x72, 0x8A};  // the sensor's "software reset" code
+    writeReg(0xFF, reset, 4); delay(5);      // reset it so it always starts the same way
+    if (readByte(0x20) != 0x81) return false;  // register 0x20 always holds 0x81 on a real CCS811
+    if (!(readByte(0x00) & 0x10)) return false;  // no valid app firmware inside
+    Wire.beginTransmission(addr); Wire.write(0xF4); Wire.endTransmission();  // APP_START: switch from boot mode to measuring mode
+    delay(2);                                // give it a moment
+    uint8_t mode = 0x10;                     // drive mode 1 = a new reading every second
+    writeReg(0x01, &mode, 1);                // MEAS_MODE register
+    return !(readByte(0x00) & 0x01);         // true if the error bit is clear
+  }
+  bool dataAvailable() { return readByte(0x00) & 0x08; }  // STATUS bit 3 = a new reading is ready
+  void readAlgorithmResults() {              // reads eCO2 and TVOC (register 0x02, 4 bytes)
+    Wire.beginTransmission(addr); Wire.write(0x02); Wire.endTransmission();
+    Wire.requestFrom(addr, (uint8_t)4);      // ask for 4 bytes
+    if (Wire.available() < 4) return;        // didn't get them
+    co2 = (Wire.read() << 8) | Wire.read();  // eCO2 (ppm)
+    tvoc = (Wire.read() << 8) | Wire.read(); // TVOC (ppb)
+  }
+  uint16_t getTVOC() { return tvoc; }        // the gas number Pip uses
+  uint16_t getCO2() { return co2; }          // not used, but handy
+  bool checkForStatusError() { return readByte(0x00) & 0x01; }  // STATUS bit 0 = error
+ private:
+  uint8_t addr; uint16_t tvoc = 0, co2 = 0;  // address and the latest numbers
+  uint8_t readByte(uint8_t reg) {            // reads one register
+    Wire.beginTransmission(addr); Wire.write(reg); Wire.endTransmission();
+    Wire.requestFrom(addr, (uint8_t)1);
+    return Wire.available() ? Wire.read() : 0;
+  }
+  void writeReg(uint8_t reg, uint8_t* d, uint8_t n) {  // writes bytes to a register
+    Wire.beginTransmission(addr); Wire.write(reg); for (uint8_t i = 0; i < n; i++) Wire.write(d[i]); Wire.endTransmission();
+  }
+};
 
 // ---------- settings I can change ----------
 const bool USE_WIFI = true;                  // false = USB cable only (Pip never pauses to look for Wi-Fi)
@@ -51,7 +88,7 @@ const int CHANGED_BTN = 7;                   // the Diaper changed button
 const int WET_PIN = A1;                      // the moisture probe board's AO wire (only if USE_MOISTURE is true)
 
 // ---------- what Pip remembers ----------
-CCS811 ccs(0x5B);                            // my CCS811 lives at I2C address 0x5B (SparkFun's default)
+MiniCCS811 ccs(0x5B);                            // my CCS811 lives at I2C address 0x5B (SparkFun's default)
 WiFiClient net;                              // the Wi-Fi connection
 MqttClient mqtt(net);                        // the MQTT messenger that rides on it
 String topic;                                // where Pip posts: pip/<my code>/events
