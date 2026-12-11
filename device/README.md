@@ -33,7 +33,7 @@ The phone page is served by the Nano itself, so it works with no internet. The s
 | `step10/Pip_Step10_App_Link` | **Linked to the live Pip app.** Same as Step 9, and it sends every event to the app |
 
 ### Linking the device to the live app (Step 10)
-1. **Libraries:** install **SparkFun CCS811 Arduino Library**, **WiFiNINA** and **ArduinoMqttClient**.
+1. **Libraries:** install **WiFiNINA** and **ArduinoMqttClient** (the CCS811 reader is built into the sketch, because the SparkFun library did not compile on the Nano 33 IoT).
 2. **Wi-Fi:** at the top of the sketch, set `WIFI_NAME` and `WIFI_PASS` to a 2.4 GHz network with a plain password, such as a phone hotspot (on iPhone, turn on Maximize Compatibility). School Wi-Fi with a sign-in page won't work.
 3. **Upload** and open the Serial Monitor at 9600. It should say "Linked to the app server".
 4. **In the app:** Settings > Real device > turn on **Over Wi-Fi**. Every phone with this on gets the events.

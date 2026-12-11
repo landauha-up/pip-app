@@ -1,7 +1,7 @@
 // Pip Step 9: my CCS811 gas sensor + my RGB light (Hannah Landau, IPD 5510)
 // This step is only the new small gas sensor and the light. No Wi-Fi app yet.
 // Board: Arduino Nano 33 IoT. Sensor: SparkFun CCS811 Air Quality Breakout (SEN-14193).
-// Library I need: "SparkFun CCS811 Arduino Library" (Tools > Manage Libraries > search "SparkFun CCS811" > Install).
+// No extra library needed for the sensor: the CCS811 code is built into this sketch (MiniCCS811 below).
 //
 // My wiring (picture: Step9_CCS811_RGB_wiring.png):
 //   CCS811 3.3V -> 3.3V + rail     CCS811 GND -> GND - rail
@@ -22,16 +22,55 @@
 //   c = diaper changed    b = show pairing again
 
 #include <Wire.h>                            // the Nano's I2C wires (SDA on A4, SCL on A5)
-#include <SparkFunCCS811.h>                  // SparkFun's code for talking to the CCS811
+
+// ---------- my own tiny CCS811 reader (no SparkFun library needed; it wouldn't compile on my Nano) ----------
+class MiniCCS811 {                           // talks to the CCS811 straight over I2C
+ public:
+  MiniCCS811(uint8_t a) : addr(a) {}         // remember the sensor's address (0x5B)
+  bool begin() {                             // wakes the sensor up; true if it answered
+    uint8_t reset[] = {0x11, 0xE5, 0x72, 0x8A};  // the sensor's "software reset" code
+    writeReg(0xFF, reset, 4); delay(5);      // reset it so it always starts the same way
+    if (readByte(0x20) != 0x81) return false;  // register 0x20 always holds 0x81 on a real CCS811
+    if (!(readByte(0x00) & 0x10)) return false;  // no valid app firmware inside
+    Wire.beginTransmission(addr); Wire.write(0xF4); Wire.endTransmission();  // APP_START: switch from boot mode to measuring mode
+    delay(2);                                // give it a moment
+    uint8_t mode = 0x10;                     // drive mode 1 = a new reading every second
+    writeReg(0x01, &mode, 1);                // MEAS_MODE register
+    return !(readByte(0x00) & 0x01);         // true if the error bit is clear
+  }
+  bool dataAvailable() { return readByte(0x00) & 0x08; }  // STATUS bit 3 = a new reading is ready
+  void readAlgorithmResults() {              // reads eCO2 and TVOC (register 0x02, 4 bytes)
+    Wire.beginTransmission(addr); Wire.write(0x02); Wire.endTransmission();
+    Wire.requestFrom(addr, (uint8_t)4);      // ask for 4 bytes
+    if (Wire.available() < 4) return;        // didn't get them
+    co2 = (Wire.read() << 8) | Wire.read();  // eCO2 (ppm)
+    tvoc = (Wire.read() << 8) | Wire.read(); // TVOC (ppb)
+  }
+  uint16_t getTVOC() { return tvoc; }        // the gas number Pip uses
+  uint16_t getCO2() { return co2; }          // not used, but handy
+  bool checkForStatusError() { return readByte(0x00) & 0x01; }  // STATUS bit 0 = error
+ private:
+  uint8_t addr; uint16_t tvoc = 0, co2 = 0;  // address and the latest numbers
+  uint8_t readByte(uint8_t reg) {            // reads one register
+    Wire.beginTransmission(addr); Wire.write(reg); Wire.endTransmission();
+    Wire.requestFrom(addr, (uint8_t)1);
+    return Wire.available() ? Wire.read() : 0;
+  }
+  void writeReg(uint8_t reg, uint8_t* d, uint8_t n) {  // writes bytes to a register
+    Wire.beginTransmission(addr); Wire.write(reg); for (uint8_t i = 0; i < n; i++) Wire.write(d[i]); Wire.endTransmission();
+  }
+};
 
 // ---------- settings I can change ----------
-const int GAS_RISE = 150;                    // how far TVOC (ppb) has to climb above clean air to count as gas. Too jumpy? raise it. Misses sanitizer? lower it
+const int GAS_RISE = 50;                     // how far TVOC (ppb) has to climb above normal air to count as gas (low = easy to set off). Too jumpy? raise it. Misses sanitizer? lower it
 const unsigned long POOP_MS = 20000UL;       // how long gas has to stay high before I call it poop (20 seconds)
-const unsigned long WARMUP_MS = 60000UL;     // how long I let the sensor settle at start (1 minute; it is steadiest after 20 minutes)
+const unsigned long WARMUP_MS = 5000UL;      // how long Pip learns normal air at start (5 seconds). False alarms right after start? raise it
 const unsigned long REARM_MS = 15000UL;      // after "Diaper changed", how long I ignore gas so I can move the sanitizer away (15 seconds)
 const unsigned long PAIR_DEMO_MS = 6000UL;   // how long the pairing blink lasts when I press "b" or hold the button (6 seconds)
 const unsigned long PAIRED_SHOW_MS = 3000UL; // how long the light stays solid blue after pairing (3 seconds)
 const unsigned long PAIR_HOLD_MS = 3000UL;   // how long I hold the Diaper changed button to start pairing (3 seconds)
+const int YELLOW_G = 35;                     // how much green goes into my yellow. Still looks green? lower it (25). Looks orange? raise it (50)
+const int CHECK_MS = 300;                    // how long each color shows in the start-up color check
 const bool COMMON_ANODE = false;             // false = long leg goes to GND (most kits). If colors come out backwards, I set this to true and move the long leg to 3.3V
 const char* BABY = "Henry";                  // the baby's name in my scenario
 const char* ON_DUTY = "Dad";                 // who is on duty in this demo
@@ -43,7 +82,7 @@ const int BLUE_PIN = 5;                      // blue leg of the RGB light (throu
 const int CHANGED_BTN = 7;                   // the Diaper changed button (fine if it isn't plugged in yet)
 
 // ---------- what Pip remembers ----------
-CCS811 ccs(0x5B);                            // my CCS811 lives at I2C address 0x5B (SparkFun's default)
+MiniCCS811 ccs(0x5B);                            // my CCS811 lives at I2C address 0x5B (SparkFun's default)
 bool ccsOK = false;                          // true once the Nano has found the sensor
 int tvoc = 0;                                // the newest TVOC number from the sensor (ppb)
 int cleanAir = 0;                            // what TVOC reads in clean air (Pip learns this)
@@ -58,7 +97,8 @@ unsigned long rearmUntil = 0;                // after a change, Pip ignores gas 
 unsigned long lastStatus = 0;                // when I last printed the status line
 unsigned long lastHelp = 0;                  // when I last printed the "sensor not found" help
 unsigned long btnDownAt = 0;                 // when I started pressing the button (0 = not pressed)
-bool warmedUp = false;                       // true once the warm-up minute is over
+bool warmedUp = false;                       // true once the 5 second warm-up is over
+unsigned long warmStart = 0;                 // when the warm-up started (after Wi-Fi, so joining Wi-Fi doesn't eat it)
 
 // ---------- the light ----------
 void setColor(int r, int g, int b) {         // sends one color to my RGB light (0 = off, 255 = full)
@@ -68,6 +108,15 @@ void setColor(int r, int g, int b) {         // sends one color to my RGB light 
   analogWrite(BLUE_PIN, b);                  // how bright the blue part is
 }                                            // end of setColor()
 
+void colorCheck() {                         // start-up check: blinks red, green, blue twice so I can see every leg works
+  for (int round = 0; round < 2; round++) {  // do the red-green-blue blink two times
+    setColor(255, 0, 0); delay(CHECK_MS);    // red
+    setColor(0, 255, 0); delay(CHECK_MS);    // green (only here, as a test; Pip never uses green as a signal)
+    setColor(0, 0, 255); delay(CHECK_MS);    // blue
+    setColor(0, 0, 0); delay(CHECK_MS / 2);  // short off gap between rounds
+  }                                          // end of the two rounds
+}                                            // end of colorCheck()
+
 void showLight() {                           // picks ONE color from what Pip knows right now (runs every loop so blinking works)
   bool blinkOn = (millis() / 400) % 2;       // flips on and off about every half second
   if (poop) setColor(255, 0, 0);             // poop: solid red, wins over everything
@@ -75,10 +124,10 @@ void showLight() {                           // picks ONE color from what Pip kn
   else if (pairMode == 2) setColor(0, 0, 255);                // just paired: solid blue
   else if (gasOn) {                          // gas sensed, not poop yet: blinking red
     if (blinkOn) setColor(255, 0, 0);        // the "on" half: red
-    else if (wetOn) setColor(255, 110, 0);   // the "off" half shows yellow if it's wet too
+    else if (wetOn) setColor(255, YELLOW_G, 0);   // the "off" half shows yellow if it's wet too
     else setColor(0, 0, 0);                  // otherwise off
   }                                          // end of the gas colors
-  else if (wetOn) setColor(255, 110, 0);     // wet: yellow (lots of red, some green)
+  else if (wetOn) setColor(255, YELLOW_G, 0);     // wet: yellow (lots of red, a little green)
   else setColor(0, 0, 0);                    // clean: off
 }                                            // end of showLight()
 
@@ -142,15 +191,17 @@ void setup() {                               // runs once when Pip turns on
   pinMode(GREEN_PIN, OUTPUT);                // the green leg pin sends power out
   pinMode(BLUE_PIN, OUTPUT);                 // the blue leg pin sends power out
   pinMode(CHANGED_BTN, INPUT_PULLUP);        // the button pin listens, using the Nano's built-in resistor
-  setColor(0, 0, 0);                         // start with the light off
+  colorCheck();                              // blink red, green, blue twice so I know all three colors work
+  setColor(0, 0, 0);                         // then the light goes off
   Serial.begin(9600);                        // talk to the Serial Monitor
   delay(1500);                               // give the Serial Monitor a moment to open
   Wire.begin();                              // start the I2C wires
   ccsOK = ccs.begin();                       // look for the CCS811
-  if (ccsOK) Serial.println("CCS811 found. Warming up for 1 minute (the light blinks blue like pairing)");  // good news
+  if (ccsOK) Serial.println("CCS811 found. Learning normal air for 5 seconds (the light blinks blue like pairing)");  // good news
   else Serial.println("CCS811 NOT found. Check 3.3V, GND, SDA->A4, SCL->A5, the WAK-to-GND bridge, and reflow any dull joints");  // what to check
   Serial.println("Keys: g = fake gas, w = fake wet, p = poop, c = diaper changed, b = pairing");  // reminder of my keys
   pairAt = millis();                         // Pip starts out pairing (blinking blue) while the sensor warms up
+  warmStart = millis();                      // the 5 second warm-up starts now
 }                                            // end of setup()
 
 void loop() {                                // runs over and over
@@ -160,9 +211,9 @@ void loop() {                                // runs over and over
   readSensor();                              // a new TVOC number, if there is one
 
   // --- pairing and warm-up ---
-  if (!warmedUp) {                           // still in the first minute
-    cleanAir = tvoc;                         // learn clean air while warming up
-    if (now >= WARMUP_MS) {                  // warm-up is over
+  if (!warmedUp) {                           // still warming up
+    cleanAir = tvoc;                         // learn normal air while warming up
+    if (now - warmStart >= WARMUP_MS) {                  // warm-up is over
       warmedUp = true;                       // start watching for gas
       pairMode = 2; pairAt = now;            // pairing "done": solid blue for 3 seconds
       Serial.print("Paired and ready. Clean air reads "); Serial.print(cleanAir); Serial.println(" ppb. Light: solid blue, then off");  // tell me
