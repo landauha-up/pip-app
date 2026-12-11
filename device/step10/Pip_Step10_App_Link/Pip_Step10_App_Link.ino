@@ -98,6 +98,9 @@ bool ccsOK = false;                          // true once the Nano has found the
 int tvoc = 0;                                // the newest TVOC number from the sensor (ppb)
 int cleanAir = 0;                            // what TVOC reads in clean air (Pip learns this)
 int dryLevel = 0;                            // what the moisture probe reads when dry
+int moist = 0;                               // the newest moisture number (dry is high, around 1000; wet drops)
+bool moistOn = USE_MOISTURE;                 // I can switch the probe on/off with the "m" key without uploading again
+unsigned long wetSince = 0;                  // when the probe first looked wet (it has to stay wet 1 second)
 bool gasOn = false;                          // true while gas is high but it isn't poop yet (blinking red)
 bool poop = false;                           // true once gas stayed high for 20 seconds (solid red)
 bool wetOn = false;                          // true while it's wet (yellow)
@@ -141,6 +144,12 @@ void tellApp(const char* event) {            // sends one event to my app, both 
 }                                            // end of tellApp()
 
 // ---------- the light ----------
+int readMoist() {                            // reads the moisture probe 8 times and averages, so one jumpy reading can't fool me
+  long sum = 0;                              // running total
+  for (int i = 0; i < 8; i++) sum += analogRead(WET_PIN);  // 8 readings
+  return sum / 8;                            // the average
+}                                            // end of readMoist()
+
 void setColor(int r, int g, int b) {         // sends one color to my RGB light (0 = off, 255 = full)
   if (COMMON_ANODE) { r = 255 - r; g = 255 - g; b = 255 - b; }  // common anode lights are backwards, so flip them
   analogWrite(RED_PIN, r);                   // how bright the red part is
@@ -203,6 +212,7 @@ void readKeys() {                            // checks if I typed a letter in th
   while (Serial.available()) {               // for every letter waiting
     char k = Serial.read();                  // read it
     if (k == 'g') { fakeGas = !fakeGas; Serial.println(fakeGas ? "Fake gas ON" : "Fake gas OFF"); }  // pretend gas on or off
+    if (k == 'm') { moistOn = !moistOn; Serial.println(moistOn ? "Moisture probe ON" : "Moisture probe OFF"); }  // switch the real probe on or off
     if (k == 'w') { fakeWet = !fakeWet; Serial.println(fakeWet ? "Fake wet ON" : "Fake wet OFF"); }  // pretend wet on or off
     if (k == 'p' && !poop) startPoop();      // jump straight to poop
     if (k == 'c') diaperChanged();           // same as pressing the button
@@ -243,9 +253,10 @@ void setup() {                               // runs once when Pip turns on
   ccsOK = ccs.begin();                       // look for the CCS811
   if (ccsOK) Serial.println("CCS811 found. Learning normal air for 5 seconds (the light blinks blue like pairing)");  // good news
   else Serial.println("CCS811 NOT found. Check 3.3V, GND, SDA->A4, SCL->A5, the WAK-to-GND bridge, and reflow any dull joints");  // what to check
-  if (USE_MOISTURE) dryLevel = analogRead(WET_PIN);  // learn what dry reads (keep the probe dry at start)
+  if (USE_MOISTURE) dryLevel = readMoist();  // learn what dry reads (keep the probe dry at start)
+  if (USE_MOISTURE) { Serial.print("Moisture dry reads "); Serial.println(dryLevel); }  // tell me (if this is far below 1000, the probe may be unplugged or already wet)
   connectOnline();                           // join Wi-Fi and the app server
-  Serial.println("Keys: g = fake gas, w = fake wet, p = poop, c = diaper changed, b = pairing");  // reminder of my keys
+  Serial.println("Keys: g = fake gas, w = fake wet, m = moisture probe on/off, p = poop, c = diaper changed, b = pairing");  // reminder of my keys
   pairAt = millis();                         // Pip starts out pairing (blinking blue) while the sensor warms up
   warmStart = millis();                      // the 5 second warm-up starts now
   tellApp("pairing");                        // the app shows "Pairing"
@@ -271,7 +282,11 @@ void loop() {                                // runs over and over
   if (pairMode == 2 && now - pairAt >= PAIRED_SHOW_MS) pairMode = 0;  // solid blue shown long enough: back to normal
 
   // --- wet ---
-  bool wetNow = fakeWet || (USE_MOISTURE && abs(analogRead(WET_PIN) - dryLevel) > WET_CHANGE);  // is it wet right now?
+  if (moistOn) moist = readMoist();          // a fresh moisture number
+  bool probeWet = moistOn && (moist < dryLevel - WET_CHANGE);  // wet makes the number DROP below dry
+  if (!probeWet) wetSince = 0;               // looks dry: reset the 1 second clock
+  else if (wetSince == 0) wetSince = now;    // just started looking wet: start the clock
+  bool wetNow = fakeWet || (probeWet && now - wetSince >= 1000);  // wet only if it stayed wet 1 second (ignores flickers)
   if (wetNow && !wetOn) { wetOn = true; Serial.print(BABY); Serial.println(" is a little wet. Light: yellow"); tellApp("wet"); }  // just got wet
   if (!wetNow && wetOn) { wetOn = false; Serial.println("Dry again"); tellApp("dry"); }  // dried (or I turned fake wet off)
 
@@ -302,6 +317,8 @@ void loop() {                                // runs over and over
     Serial.print("TVOC "); Serial.print(tvoc);  // the gas number
     Serial.print(" ppb | clean air "); Serial.print(cleanAir);  // what clean air reads
     Serial.print(" | gas at "); Serial.print(cleanAir + GAS_RISE);  // where gas starts counting
+    Serial.print(" | moisture "); if (moistOn) Serial.print(moist); else Serial.print("off");  // the moisture number
+    Serial.print(" (wet below "); Serial.print(dryLevel - WET_CHANGE); Serial.print(")");  // where wet starts
     Serial.print(" | Wi-Fi "); Serial.print(mqtt.connected() ? "linked" : "off");  // is the app link up?
     Serial.print(" | Light: ");              // what the light is doing
     if (poop) Serial.println("solid red");
