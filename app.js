@@ -359,7 +359,7 @@ function dayBar(d = today(), withNow = true) {
 }
 function statusWords() {
   const d = S.diaper, a = S.alert;
-  if (!S.connected || d.kind === 'off') return ['Unable to read', "The device isn't connected. Check the battery or press and hold its button."];
+  if (!S.connected || d.kind === 'off') return ['Unable to read', liveLink() ? "Not hearing the prototype yet. Its Serial Monitor should say \"Linked to the app server\"." : "The device isn't connected. Check the battery or press and hold its button."];
   if (d.kind === 'poop') {
     if (!a) return ['Needs a change', ''];
     if (a.onIt) return [a.onIt === S.me ? "You're on it" : `${PEOPLE[a.onIt].name}'s on it`, 'Press the device button when the change is done.'];
