@@ -66,6 +66,7 @@ const char* WIFI_PASS = "MY_HOTSPOT_PASSWORD"; // my hotspot's password. Change 
 const char* PIP_CODE = "henry-pip-7q2x";     // my Pip's code. It MUST match PIP_CODE at the top of app.js
 const char* BROKER = "broker.hivemq.com";    // the free public MQTT server (the app uses the same one)
 const int BROKER_PORT = 1883;                // the server's door for boards like mine
+const bool USE_MQ2 = true;                   // true = my OLD BIG gas sensor (MQ-2, AO on A0). false = the small CCS811 (A4/A5)
 const bool USE_MOISTURE = true;              // true = read the moisture probe on A1 for yellow (keep it dry at start). false = only the "w" key
 const int WET_CHANGE = 100;                  // how far the moisture number has to move from dry to count as wet
 const int GAS_RISE = 50;                     // how far TVOC (ppb) has to climb above normal air to count as gas (low = easy to set off). Too jumpy? raise it. Misses sanitizer? lower it
@@ -87,6 +88,7 @@ const int RED_PIN = 6;                       // red leg of the RGB light (throug
 const int GREEN_PIN = 3;                     // green leg of the RGB light (through a resistor)
 const int BLUE_PIN = 5;                      // blue leg of the RGB light (through a resistor)
 const int CHANGED_BTN = 7;                   // the Diaper changed button
+const int GAS_PIN = A0;                      // the MQ-2 gas sensor's AO wire (only if USE_MQ2 is true)
 const int WET_PIN = A1;                      // the moisture probe board's AO wire (only if USE_MOISTURE is true)
 
 // ---------- what Pip remembers ----------
@@ -232,6 +234,12 @@ void readButton() {                          // short press = Diaper changed, ho
 }                                            // end of readButton()
 
 void readSensor() {                          // gets a new TVOC number when the sensor has one (about once a second)
+  if (USE_MQ2) {                             // the old big MQ-2: just read its voltage
+    long sum = 0;                            // running total
+    for (int i = 0; i < 8; i++) sum += analogRead(GAS_PIN);  // 8 readings
+    tvoc = sum / 8;                          // the average (higher = more gas)
+    return;                                  // done
+  }                                          // end of MQ-2
   if (!ccsOK) return;                        // no sensor found, nothing to read
   if (!ccs.dataAvailable()) return;          // no new number yet
   ccs.readAlgorithmResults();                // ask the sensor for its newest numbers
@@ -250,9 +258,10 @@ void setup() {                               // runs once when Pip turns on
   delay(1500);                               // give the Serial Monitor a moment to open
   topic = String("pip/") + PIP_CODE + "/events";  // my topic, e.g. pip/henry-pip-7q2x/events
   Wire.begin();                              // start the I2C wires
-  ccsOK = ccs.begin();                       // look for the CCS811
-  if (ccsOK) Serial.println("CCS811 found. Learning normal air for 5 seconds (the light blinks blue like pairing)");  // good news
-  else Serial.println("CCS811 NOT found. Check 3.3V, GND, SDA->A4, SCL->A5, the WAK-to-GND bridge, and reflow any dull joints");  // what to check
+  if (USE_MQ2) { ccsOK = true; Serial.println("Using the MQ-2 gas sensor on A0. Learning normal air for 5 seconds"); }  // old big sensor
+  else ccsOK = ccs.begin();                  // look for the CCS811
+  if (!USE_MQ2 && ccsOK) Serial.println("CCS811 found. Learning normal air for 5 seconds (the light blinks blue like pairing)");  // good news
+  else if (!USE_MQ2) Serial.println("CCS811 NOT found. Check 3.3V, GND, SDA->A4, SCL->A5, the WAK-to-GND bridge, and reflow any dull joints");  // what to check
   if (USE_MOISTURE) dryLevel = readMoist();  // learn what dry reads (keep the probe dry at start)
   if (USE_MOISTURE) { Serial.print("Moisture dry reads "); Serial.println(dryLevel); }  // tell me (if this is far below 1000, the probe may be unplugged or already wet)
   connectOnline();                           // join Wi-Fi and the app server
@@ -314,8 +323,8 @@ void loop() {                                // runs over and over
   // --- status line once a second ---
   if (now - lastStatus >= 1000) {            // once a second
     lastStatus = now;                        // remember when
-    Serial.print("TVOC "); Serial.print(tvoc);  // the gas number
-    Serial.print(" ppb | clean air "); Serial.print(cleanAir);  // what clean air reads
+    Serial.print("gas "); Serial.print(tvoc);  // the gas number
+    Serial.print(" | normal air "); Serial.print(cleanAir);  // what clean air reads
     Serial.print(" | gas at "); Serial.print(cleanAir + GAS_RISE);  // where gas starts counting
     Serial.print(" | moisture "); if (moistOn) Serial.print(moist); else Serial.print("off");  // the moisture number
     Serial.print(" (wet below "); Serial.print(dryLevel - WET_CHANGE); Serial.print(")");  // where wet starts
