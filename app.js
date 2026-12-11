@@ -717,7 +717,7 @@ function settingsView() {
   const tog = on => `<span class="tog ${on ? 'on' : ''}"></span>`;
   const sec = (t, rows) => `<div class="tiny section-t">${t}</div><div class="glass" style="padding:2px 16px">${rows}</div>`;
   return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
-  ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
+  ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pins left</span><span>${S.pack.plates}</span></div>`)}
   ${sec('Real device (Arduino prototype)', `<button class="sr" data-act="wifi"><span>Over Wi-Fi <small style="color:var(--sub)">· ${S.wifi ? wifiNote : 'Off'}</small></span>${tog(S.wifi)}</button>
     <button class="sr" data-act="usb"><span>By USB cable</span><span>${usbPort ? 'Reading' : ('serial' in navigator ? 'Connect ›' : 'Chrome on a laptop')}</span></button>`)}
   ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div>`)}
@@ -742,20 +742,19 @@ function settingsView() {
 
 /* ---------- Walkthrough ---------- */
 const W = [
-  { part: 'Welcome', h: `Meet ${APP}`, b: '[One-line promise: the right person knows when your baby needs a change, and nobody else wakes up.]', r: 'Hero: device on a diaper, phone beside it', cta: 'Start the walkthrough', first: true },
-  { part: "What's in the box", h: 'Your pack', b: '3 sensor tops (one is always charging) and 10 soft inner plates, plus the punch.', r: 'Flat lay: 3 tops, 10 plates, punch, charger' },
-  { part: "What's in the box", h: 'Charge a top first', b: '[Charging time.] The light glows while it charges.', r: 'Top sitting on the charger, light on', tip: 'Keep one top charging while the other is on your baby.' },
-  { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, r: 'Phone with the Bluetooth toggle', cta: 'Turn on' },
-  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', r: 'Close-up: thumb holding the button, light blinking blue', search: true },
-  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby. The light stays blue for 3 seconds, then turns off.", r: 'Device with a solid blue light and a check mark', connected: true },
-  { part: 'Put it on', h: 'Punch a small hole', b: 'Front of the diaper, just below the waistband. Lay it flat first.', r: 'Punch going through a flat diaper, hole location marked' },
-  { part: 'Put it on', h: 'Push the plate in', b: "From inside the diaper, push the soft plate's post through the hole. The smooth side faces your baby.", r: 'Hand inside the diaper pushing the plate post through', tip: "The plate is bigger than the hole, so it can't pull through." },
-  { part: 'Put it on', h: 'Snap the device on', b: 'Press the device onto the post until it clicks.', r: "Device snapping onto the post, 'click' callout" },
-  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. When your baby is clean, the light is off. Then put the diaper on as usual.", r: 'Diaper on a baby doll, device light off', cta: 'Looks good', lights: true },
+  { part: 'Welcome', h: `Meet ${APP}`, b: 'The right person knows when your baby needs a change. Everyone gets to rest.', img: 'hero', alt: 'The Pip cloud on a diaper', cta: 'Start the walkthrough', first: true },
+  { part: "What's in the box", h: 'Your Pip', b: 'One soft silicone cloud on a strap, small double-mushroom pins, the one-handed punch and a charger. Charge the cloud before you first use it.', img: 'device', alt: 'The cloud and strap, laid flat' },
+  { part: 'Sync', h: 'Turn on Bluetooth', b: `${APP} uses Bluetooth to find the device and to tell who's closest.`, cta: 'Turn on' },
+  { part: 'Sync', h: 'Press and hold the button', b: 'Hold for 3 seconds, like pairing headphones, until the light blinks blue.', img: 'paired', alt: 'The cloud glowing blue on a diaper', search: true },
+  { part: 'Sync', h: 'Connected', b: "This device is now paired to your baby. The light stays blue for 3 seconds, then turns off.", connected: true },
+  { part: 'Put it on', h: 'Punch a slit', b: 'Slide the waistband of a fresh diaper into the punch, near the hip, and press down once. The blade springs back into its guard.', img: 'punch', alt: 'The punch holding a diaper waistband' },
+  { part: 'Put it on', h: 'Pad inside, pin out', b: 'Put the pad at the end of the strap inside the diaper, with the pin poking out through the slit.', img: 'pad', alt: 'Pad inside the diaper, cloud above the waistband', tip: "The pad is bigger than the slit, so it can't pull through." },
+  { part: 'Put it on', h: 'Fold over, press on', b: 'Fold the strap over the waistband and press the cloud onto the pin until it clicks.', img: 'press', alt: 'The cloud folding down onto the pin' },
+  { part: 'Put it on', h: 'Check the light', b: "The light on the device tells you the same thing as the app. When your baby is clean, the light is off. Then put the diaper on as usual.", img: 'light_off', alt: 'The cloud on a diaper with its light off', cta: 'Looks good', lights: true },
   { coach: '#heroBox', h: "Your baby's diaper", b: 'This is your baby\'s diaper right now. It fills yellow for pee, glows light blue for gas, and turns navy for poop.' },
   { coach: '#dutyBox', h: "Who's on", b: "Who's on duty now, and when you're next. The bar shows today at a glance." },
   { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When your baby needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
-  { part: 'Done', h: "You're all set", b: '[Short closing line.] You can replay this walkthrough any time in Settings.', r: 'Family moment: everyone asleep, one phone glowing', cta: 'Go to Home', last: true },
+  { part: 'Done', h: "You're all set", b: 'Everyone gets to rest. You can replay this walkthrough any time in Settings.', img: 'hero', alt: 'The Pip cloud on a diaper', cta: 'Go to Home', last: true },
 ];
 let wi = -1, searchTimer = null, saved = null;
 function startWalk() { wi = 0; saved = JSON.stringify(S); tab = 'home'; sub = null; render(); drawWalk(); }
@@ -789,7 +788,7 @@ function drawWalk() {
   const pct = Math.round(wi / (n - 1) * 100);
   el.innerHTML = `<div class="wtop"><span>${s.part.toUpperCase()}</span>${s.last ? '' : '<button data-w="skip">Skip</button>'}</div>
     <div class="prog"><i style="width:${pct}%"></i></div><div class="stepn">Step ${wi + 1} of ${n}</div>
-    <div class="ph"><svg width="34" height="34" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="#8A90B0" stroke-width="1.5"/><circle cx="9" cy="10" r="2" fill="#8A90B0"/><path d="M4 18 l6 -5 l4 3 l3 -2 l4 4" fill="none" stroke="#8A90B0" stroke-width="1.5"/></svg><b>RENDER</b><span>${esc(s.r)}</span></div>
+    ${s.img ? `<div class="wimg"><img src="img/walk/${s.img}.jpg" alt="${esc(s.alt || '')}"></div>` : ''}
     <div class="wh">${esc(s.h)}</div><div class="wb">${esc(s.b)}</div>
     ${s.lights ? lightLegend() : ''}
     ${s.tip ? `<div class="tipb"><b>Tip</b> ${esc(s.tip)}</div>` : ''}
