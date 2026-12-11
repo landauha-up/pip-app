@@ -307,7 +307,7 @@ void loop() {                                // runs over and over
   if (USE_WIFI && (WiFi.status() != WL_CONNECTED || !mqtt.connected()) && now - lastTry >= RETRY_MS) connectOnline();  // lost Wi-Fi? try again now and then
   readKeys();                                // letters I typed
   readButton();                              // the Diaper changed and Can't right now buttons
-  if (poop && alertTo >= 0 && alertTo < CARE_COUNT && now - alertAt >= PASS_MS) passAlert(" didn't answer in 30 seconds");  // nobody answered: pass it on
+  if (poop && alertTo >= 0 && alertTo < CARE_COUNT && millis() - alertAt >= PASS_MS) passAlert(" didn't answer in 30 seconds");  // nobody answered: pass it on
   readSensor();                              // a new TVOC number, if there is one
 
   // --- pairing and warm-up ---
