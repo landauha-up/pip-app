@@ -7,6 +7,8 @@
 const APP = 'Pip';                 // the app's name
 const KEY = 'diaper-app-v6';
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScaP8q5moJUXdaTbvfv9TCxrhUsxv41jsvfjWMHsFe-kJBadw/viewform';
+const PIP_CODE = 'henry-pip-7q2x';  // must match PIP_CODE in the Arduino sketch (device/step10)
+const BROKER = 'wss://broker.hivemq.com:8884/mqtt'; // free public MQTT server the real device posts to
 const PASS_AFTER = 120;            // seconds before an unanswered alert passes on
 const SNAP = 15;                   // minutes
 const PXH_DAY = 44, PXH_WEEK = 13; // pixels per hour
@@ -205,6 +207,67 @@ function deviceButton() {
   if (S.pack.plates > 0) S.pack.plates--;
   save(); render();
   toast(`Diaper changed. Everyone's phone updated.`);
+}
+
+
+/* ---------- Real device link (Arduino, device/step10) ----------
+   The board sends tiny events: pairing, paired, hi, gas, gasgone, poop, wet, dry, changed.
+   Over Wi-Fi they come through the public MQTT server; over USB, Chrome reads lines like {"pip":"gas"}. */
+let mq = null, usbPort = null, lastHi = 0, lastEv = '', lastEvAt = 0, wifiNote = 'Off';
+const liveLink = () => !!(mq || usbPort);
+function handlePip(ev) {
+  const now = Date.now();
+  if (ev === 'hi') { lastHi = now; if (!S.connected) { S.connected = true; save(); render(); } return; }
+  if (ev === lastEv && now - lastEvAt < 1500) return; // same event from USB and Wi-Fi
+  lastEv = ev; lastEvAt = now; lastHi = now;
+  S.connected = true;
+  const k = S.diaper.kind;
+  if (ev === 'pairing') { save(); render(); toast("Pairing with Henry's device. Its light blinks blue."); }
+  if (ev === 'paired') { save(); render(); toast("Henry's device is connected. Its light stays blue for 3 seconds."); }
+  if (ev === 'gas' && k !== 'poop' && k !== 'gas') setDiaper('gas');
+  if (ev === 'gasgone' && k === 'gas') { S.diaper = S.diaper.prev && S.diaper.prev.kind !== 'gas' ? S.diaper.prev : { kind: 'clean', level: 0, since: now }; save(); render(); }
+  if (ev === 'wet' && k !== 'poop') { if (k === 'gas') S.diaper.prev = { kind: 'pee', level: .5, since: now }; else setDiaper('pee', .5); save(); render(); }
+  if (ev === 'dry' && k === 'pee') { S.diaper = { kind: 'clean', level: 0, since: now }; save(); render(); }
+  if (ev === 'poop' && k !== 'poop') { setDiaper('poop'); sub = null; tab = 'home'; alertHidden = false; render(); }
+  if (ev === 'changed' && (k !== 'clean' || S.alert)) { sub = null; tab = 'home'; deviceButton(); }
+}
+function loadMqtt(cb) {
+  if (window.mqtt) return cb();
+  const sc = document.createElement('script'); sc.src = 'vendor/mqtt.min.js'; sc.onload = cb;
+  sc.onerror = () => { wifiNote = "Couldn't load"; render(); }; document.head.appendChild(sc);
+}
+function wifiOn() {
+  S.wifi = true; save(); wifiNote = 'Connecting…'; render();
+  loadMqtt(() => {
+    if (mq || !S.wifi) return;
+    mq = window.mqtt.connect(BROKER, { clientId: 'pip-app-' + uid(), reconnectPeriod: 4000, connectTimeout: 10000 });
+    mq.on('connect', () => { wifiNote = 'Listening'; mq.subscribe(`pip/${PIP_CODE}/events`); render(); });
+    mq.on('reconnect', () => { wifiNote = 'Reconnecting…'; render(); });
+    mq.on('offline', () => { wifiNote = 'No internet'; render(); });
+    mq.on('message', (t, m) => { try { const d = JSON.parse(String(m)); if (d.pip) handlePip(d.pip); } catch (e) {} });
+  });
+}
+function wifiOff() { S.wifi = false; save(); if (mq) { mq.end(true); mq = null; } wifiNote = 'Off'; render(); }
+async function usbConnect() {
+  if (!('serial' in navigator)) { toast('USB works in Chrome or Edge on a laptop.'); return; }
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    usbPort = port; render(); toast('Reading Henry\'s device over USB.');
+    const dec = new TextDecoderStream(); port.readable.pipeTo(dec.writable).catch(() => {});
+    const r = dec.readable.getReader(); let buf = '';
+    while (true) {
+      const { value, done } = await r.read(); if (done) break;
+      buf += value; let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const m = buf.slice(0, i).trim().match(/^\{"pip":"(\w+)"\}$/); buf = buf.slice(i + 1);
+        if (m) handlePip(m[1]);
+      }
+    }
+  } catch (e) {
+    toast(usbPort ? 'The USB cable came out.' : 'No device picked. Close the Arduino Serial Monitor first, then try again.');
+  }
+  usbPort = null; render();
 }
 
 /* ---------- Diaper drawing ---------- */
@@ -655,6 +718,8 @@ function settingsView() {
   const sec = (t, rows) => `<div class="tiny section-t">${t}</div><div class="glass" style="padding:2px 16px">${rows}</div>`;
   return `<div class="top"><h1>Settings</h1><button class="r" data-act="closeSettings">Done</button></div>
   ${sec("Henry's device", `<div class="sr"><span>Status</span><span>${S.connected ? 'Connected' : 'Not connected'}</span></div><div class="sr"><span>Battery</span><span>${S.battery}%</span></div><div class="sr"><span>Pack</span><span>${S.pack.tops} tops, ${S.pack.plates} plates left</span></div>`)}
+  ${sec('Real device (Arduino prototype)', `<button class="sr" data-act="wifi"><span>Over Wi-Fi <small style="color:var(--sub)">· ${S.wifi ? wifiNote : 'Off'}</small></span>${tog(S.wifi)}</button>
+    <button class="sr" data-act="usb"><span>By USB cable</span><span>${usbPort ? 'Reading' : ('serial' in navigator ? 'Connect ›' : 'Chrome on a laptop')}</span></button>`)}
   ${sec('Alerts', `<button class="sr" data-act="toTeam"><span>Who goes first</span><span>${S.mode === 'closest' ? 'Closest' : 'On schedule'} ›</span></button><div class="sr"><span>Same distance</span><span>On duty wins</span></div><div class="sr"><span>Pass on after</span><span>2 min</span></div>`)}
   ${sec('What your phone does', [['pee', 'When it\'s wet (pee)'], ['poop', 'When it needs a change (poop)']].map(([k, label]) => `<div class="sr col"><span>${label}</span><div class="seg wide">${[['silent', 'Silent'], ['sound', 'Sound'], ['vibrate', 'Vibrate'], ['both', 'Both']].map(([m, t]) => `<button class="${S.alerts[k] === m ? 'on' : ''}" data-act="alertMode" data-k="${k}" data-m="${m}">${t}</button>`).join('')}</div></div>`).join('') + `<div class="sr"><small style="color:var(--sub)">A poop alert always fills the screen. ${canVibrate ? 'Vibrate works on Android.' : 'This browser can\'t vibrate (iPhone Safari doesn\'t allow it), so use Sound.'}</small></div>`)}
   ${sec('Calendars', `<button class="sr" data-act="cal" data-c="google"><span>Google Calendar</span>${tog(S.cal.google)}</button><button class="sr" data-act="cal" data-c="apple"><span>Apple Calendar</span>${tog(S.cal.apple)}</button>`)}
@@ -672,7 +737,7 @@ function settingsView() {
   ${sec('Help', `<button class="sr" data-act="walk"><span>Replay the walkthrough</span><span>›</span></button>
     <a class="sr" href="${FEEDBACK_URL}" target="_blank" rel="noopener" style="text-decoration:none"><span>Give feedback (2 min)</span><span>›</span></a>
     <button class="sr" data-act="reset"><span>Reset sample data</span><span>›</span></button>`)}
-  <div class="small" style="text-align:center;margin:14px 0">Prototype with a pretend family. Nothing leaves this browser.</div>`;
+  <div class="small" style="text-align:center;margin:14px 0">Prototype with a pretend family. Nothing leaves this browser; the real device link only listens.</div>`;
 }
 
 /* ---------- Walkthrough ---------- */
@@ -788,6 +853,8 @@ document.addEventListener('click', e => {
     walk: () => startWalk(),
     reset: () => { if (confirmReset()) { S = sampleState(); S.walkDone = true; save(); sub = null; tab = 'home'; render(); toast('Sample data reset.'); } },
     sim: () => sim(a.dataset.k),
+    wifi: () => (S.wifi ? wifiOff() : wifiOn()),
+    usb: () => usbConnect(),
   };
   if (A[act]) A[act]();
 });
@@ -811,8 +878,9 @@ function sim(k) {
 /* ---------- Timers ---------- */
 setInterval(() => {
   let changed = false;
-  if (S.diaper.kind === 'gas' && Date.now() - S.diaper.since > 15000) { S.diaper = S.diaper.prev && S.diaper.prev.kind !== 'gas' ? S.diaper.prev : { kind: 'clean', level: 0, since: Date.now() }; changed = true; }
+  if (S.diaper.kind === 'gas' && !liveLink() && Date.now() - S.diaper.since > 15000) { S.diaper = S.diaper.prev && S.diaper.prev.kind !== 'gas' ? S.diaper.prev : { kind: 'clean', level: 0, since: Date.now() }; changed = true; }
   if (S.alert && !S.alert.onIt && S.alert.to && Date.now() > S.alert.deadline && wi < 0) { const from = S.alert.to; passAlert(from, `${PEOPLE[from].name} didn't answer in 2 minutes.`); changed = true; }
+  if (liveLink() && S.connected && lastHi && Date.now() - lastHi > 20000) { S.connected = false; changed = true; } // the device went quiet
   if (changed) { save(); render(); }
   else if (!$('#alert').classList.contains('hidden')) renderAlert();
 }, 1000);
@@ -820,4 +888,5 @@ setInterval(() => { if (!drag && $('#sheet').classList.contains('hidden') && wi 
 
 /* ---------- Start ---------- */
 load(); save(); render();
+if (S.wifi) wifiOn();
 if (!S.walkDone) startWalk();
