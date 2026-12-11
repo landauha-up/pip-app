@@ -327,7 +327,7 @@ void loop() {                                // runs over and over
   if (!probeWet) wetSince = 0;               // looks dry: reset the 1 second clock
   else if (wetSince == 0) wetSince = now;    // just started looking wet: start the clock
   bool wetNow = fakeWet || (probeWet && now - wetSince >= 1000);  // wet only if it stayed wet 1 second (ignores flickers)
-  if (wetNow && !wetOn) { wetOn = true; Serial.print(BABY); Serial.println(" is a little wet. Light: yellow"); tellApp("wet"); }  // just got wet
+  if (wetNow && !wetOn) { wetOn = true; Serial.print(BABY); Serial.println(gasOn ? ": moisture and passing gas. Light: blinking red + yellow" : " is a little wet. Light: yellow"); tellApp("wet"); }  // just got wet
   if (!wetNow && wetOn) { wetOn = false; Serial.println("Dry again"); tellApp("dry"); }  // dried (or I turned fake wet off)
 
   // --- gas and poop ---
@@ -338,7 +338,8 @@ void loop() {                                // runs over and over
     if (!poop) {                             // once it's poop, only Diaper changed clears it
       if (gasHigh && !gasOn) {               // gas just went high
         gasOn = true; gasSince = now;        // start the 20 second clock
-        Serial.println("Gas sensed. Waiting 20 seconds to see if it's just passing gas. Light: blinking red");  // tell me
+        if (wetOn) Serial.println("Moisture and passing gas. Waiting 20 seconds to see if it's poop. Light: blinking red + yellow");  // both at once
+        else Serial.println("Gas sensed. Waiting 20 seconds to see if it's just passing gas. Light: blinking red");  // gas only
         tellApp("gas");                      // the app shows gas (quiet, no alert)
       }                                      // end of gas just went high
       if (gasHigh && gasOn && now - gasSince >= POOP_MS) startPoop();  // gas stayed high 20 seconds: poop
@@ -360,6 +361,12 @@ void loop() {                                // runs over and over
     Serial.print(" | moisture "); if (moistOn) Serial.print(moist); else Serial.print("off");  // the moisture number
     Serial.print(" (wet below "); Serial.print(dryLevel - WET_CHANGE); Serial.print(")");  // where wet starts
     Serial.print(" | Wi-Fi "); Serial.print(mqtt.connected() ? "linked" : "off");  // is the app link up?
+    Serial.print(" | "); Serial.print(BABY); Serial.print(": ");  // what Pip thinks is going on
+    if (poop) Serial.print("POOP");                       // poop wins over everything
+    else if (gasOn && wetOn) Serial.print("moisture and passing gas");  // both, until it turns into poop
+    else if (gasOn) Serial.print("passing gas");          // gas only
+    else if (wetOn) Serial.print("moisture");             // wet only
+    else Serial.print("clean");                           // nothing
     Serial.print(" | Light: ");              // what the light is doing
     if (poop) Serial.println("solid red");
     else if (pairMode == 1) Serial.println("blinking blue");
