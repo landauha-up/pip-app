@@ -62,9 +62,9 @@ class MiniCCS811 {                           // talks to the CCS811 straight ove
 };
 
 // ---------- settings I can change ----------
-const int GAS_RISE = 150;                    // how far TVOC (ppb) has to climb above clean air to count as gas. Too jumpy? raise it. Misses sanitizer? lower it
+const int GAS_RISE = 50;                     // how far TVOC (ppb) has to climb above normal air to count as gas (low = easy to set off). Too jumpy? raise it. Misses sanitizer? lower it
 const unsigned long POOP_MS = 20000UL;       // how long gas has to stay high before I call it poop (20 seconds)
-const unsigned long WARMUP_MS = 60000UL;     // how long I let the sensor settle at start (1 minute; it is steadiest after 20 minutes)
+const unsigned long WARMUP_MS = 5000UL;      // how long Pip learns normal air at start (5 seconds). False alarms right after start? raise it
 const unsigned long REARM_MS = 15000UL;      // after "Diaper changed", how long I ignore gas so I can move the sanitizer away (15 seconds)
 const unsigned long PAIR_DEMO_MS = 6000UL;   // how long the pairing blink lasts when I press "b" or hold the button (6 seconds)
 const unsigned long PAIRED_SHOW_MS = 3000UL; // how long the light stays solid blue after pairing (3 seconds)
@@ -97,7 +97,8 @@ unsigned long rearmUntil = 0;                // after a change, Pip ignores gas 
 unsigned long lastStatus = 0;                // when I last printed the status line
 unsigned long lastHelp = 0;                  // when I last printed the "sensor not found" help
 unsigned long btnDownAt = 0;                 // when I started pressing the button (0 = not pressed)
-bool warmedUp = false;                       // true once the warm-up minute is over
+bool warmedUp = false;                       // true once the 5 second warm-up is over
+unsigned long warmStart = 0;                 // when the warm-up started (after Wi-Fi, so joining Wi-Fi doesn't eat it)
 
 // ---------- the light ----------
 void setColor(int r, int g, int b) {         // sends one color to my RGB light (0 = off, 255 = full)
@@ -196,10 +197,11 @@ void setup() {                               // runs once when Pip turns on
   delay(1500);                               // give the Serial Monitor a moment to open
   Wire.begin();                              // start the I2C wires
   ccsOK = ccs.begin();                       // look for the CCS811
-  if (ccsOK) Serial.println("CCS811 found. Warming up for 1 minute (the light blinks blue like pairing)");  // good news
+  if (ccsOK) Serial.println("CCS811 found. Learning normal air for 5 seconds (the light blinks blue like pairing)");  // good news
   else Serial.println("CCS811 NOT found. Check 3.3V, GND, SDA->A4, SCL->A5, the WAK-to-GND bridge, and reflow any dull joints");  // what to check
   Serial.println("Keys: g = fake gas, w = fake wet, p = poop, c = diaper changed, b = pairing");  // reminder of my keys
   pairAt = millis();                         // Pip starts out pairing (blinking blue) while the sensor warms up
+  warmStart = millis();                      // the 5 second warm-up starts now
 }                                            // end of setup()
 
 void loop() {                                // runs over and over
@@ -209,9 +211,9 @@ void loop() {                                // runs over and over
   readSensor();                              // a new TVOC number, if there is one
 
   // --- pairing and warm-up ---
-  if (!warmedUp) {                           // still in the first minute
-    cleanAir = tvoc;                         // learn clean air while warming up
-    if (now >= WARMUP_MS) {                  // warm-up is over
+  if (!warmedUp) {                           // still warming up
+    cleanAir = tvoc;                         // learn normal air while warming up
+    if (now - warmStart >= WARMUP_MS) {                  // warm-up is over
       warmedUp = true;                       // start watching for gas
       pairMode = 2; pairAt = now;            // pairing "done": solid blue for 3 seconds
       Serial.print("Paired and ready. Clean air reads "); Serial.print(cleanAir); Serial.println(" ppb. Light: solid blue, then off");  // tell me

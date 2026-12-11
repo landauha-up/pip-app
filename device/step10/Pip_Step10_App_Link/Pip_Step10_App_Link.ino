@@ -66,11 +66,11 @@ const char* WIFI_PASS = "MY_HOTSPOT_PASSWORD"; // my hotspot's password. Change 
 const char* PIP_CODE = "henry-pip-7q2x";     // my Pip's code. It MUST match PIP_CODE at the top of app.js
 const char* BROKER = "broker.hivemq.com";    // the free public MQTT server (the app uses the same one)
 const int BROKER_PORT = 1883;                // the server's door for boards like mine
-const bool USE_MOISTURE = false;             // true = read the moisture probe on A1 for yellow. false = only the "w" key
+const bool USE_MOISTURE = true;              // true = read the moisture probe on A1 for yellow (keep it dry at start). false = only the "w" key
 const int WET_CHANGE = 100;                  // how far the moisture number has to move from dry to count as wet
-const int GAS_RISE = 150;                    // how far TVOC (ppb) has to climb above clean air to count as gas. Too jumpy? raise it. Misses sanitizer? lower it
+const int GAS_RISE = 50;                     // how far TVOC (ppb) has to climb above normal air to count as gas (low = easy to set off). Too jumpy? raise it. Misses sanitizer? lower it
 const unsigned long POOP_MS = 20000UL;       // how long gas has to stay high before I call it poop (20 seconds)
-const unsigned long WARMUP_MS = 60000UL;     // how long I let the sensor settle at start (1 minute; it is steadiest after 20 minutes)
+const unsigned long WARMUP_MS = 5000UL;      // how long Pip learns normal air at start (5 seconds). False alarms right after start? raise it
 const unsigned long REARM_MS = 15000UL;      // after "Diaper changed", how long I ignore gas so I can move the sanitizer away (15 seconds)
 const unsigned long PAIR_DEMO_MS = 6000UL;   // how long the pairing blink lasts when I press "b" or hold the button (6 seconds)
 const unsigned long PAIRED_SHOW_MS = 3000UL; // how long the light stays solid blue after pairing (3 seconds)
@@ -111,7 +111,8 @@ unsigned long lastStatus = 0;                // when I last printed the status l
 unsigned long lastHello = 0;                 // when Pip last said "I'm still here"
 unsigned long lastTry = 0;                   // when Pip last tried to connect
 unsigned long btnDownAt = 0;                 // when I started pressing the button (0 = not pressed)
-bool warmedUp = false;                       // true once the warm-up minute is over
+bool warmedUp = false;                       // true once the 5 second warm-up is over
+unsigned long warmStart = 0;                 // when the warm-up started (after Wi-Fi, so joining Wi-Fi doesn't eat it)
 
 // ---------- talking to the app ----------
 void connectOnline() {                       // joins Wi-Fi and the MQTT server (takes a few seconds; the light pauses)
@@ -240,12 +241,13 @@ void setup() {                               // runs once when Pip turns on
   topic = String("pip/") + PIP_CODE + "/events";  // my topic, e.g. pip/henry-pip-7q2x/events
   Wire.begin();                              // start the I2C wires
   ccsOK = ccs.begin();                       // look for the CCS811
-  if (ccsOK) Serial.println("CCS811 found. Warming up for 1 minute (the light blinks blue like pairing)");  // good news
+  if (ccsOK) Serial.println("CCS811 found. Learning normal air for 5 seconds (the light blinks blue like pairing)");  // good news
   else Serial.println("CCS811 NOT found. Check 3.3V, GND, SDA->A4, SCL->A5, the WAK-to-GND bridge, and reflow any dull joints");  // what to check
   if (USE_MOISTURE) dryLevel = analogRead(WET_PIN);  // learn what dry reads (keep the probe dry at start)
   connectOnline();                           // join Wi-Fi and the app server
   Serial.println("Keys: g = fake gas, w = fake wet, p = poop, c = diaper changed, b = pairing");  // reminder of my keys
   pairAt = millis();                         // Pip starts out pairing (blinking blue) while the sensor warms up
+  warmStart = millis();                      // the 5 second warm-up starts now
   tellApp("pairing");                        // the app shows "Pairing"
 }                                            // end of setup()
 
@@ -258,9 +260,9 @@ void loop() {                                // runs over and over
   readSensor();                              // a new TVOC number, if there is one
 
   // --- pairing and warm-up ---
-  if (!warmedUp) {                           // still in the first minute
-    cleanAir = tvoc;                         // learn clean air while warming up
-    if (now >= WARMUP_MS) {                  // warm-up is over
+  if (!warmedUp) {                           // still warming up
+    cleanAir = tvoc;                         // learn normal air while warming up
+    if (now - warmStart >= WARMUP_MS) {                  // warm-up is over
       warmedUp = true;                       // start watching for gas
       Serial.print("Ready. Clean air reads "); Serial.print(cleanAir); Serial.println(" ppb");  // tell me
       paired();                              // solid blue for 3 seconds, then off
