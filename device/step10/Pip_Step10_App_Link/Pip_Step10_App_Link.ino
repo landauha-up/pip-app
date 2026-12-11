@@ -15,7 +15,7 @@
 //
 // My light rules: blinking blue = pairing, then solid blue 3 s | blinking red = gas sensed |
 //   solid red = gas stayed 20 s = poop (phone vibrates) | yellow = wet | off = clean. No green.
-// Keys in the Serial Monitor: g = fake gas, w = fake wet, p = poop, c = diaper changed, b = pairing
+// Keys in the Serial Monitor: g = fake gas, w = fake wet, p = poop, n = can't right now (pass it on), c = diaper changed, b = pairing
 
 #include <Wire.h>                            // the Nano's I2C wires (SDA on A4, SCL on A5)
 #include <WiFiNINA.h>                        // the Nano 33 IoT's Wi-Fi chip
@@ -89,6 +89,10 @@ const int RED_PIN = 6;                       // red leg of the RGB light (throug
 const int GREEN_PIN = 3;                     // green leg of the RGB light (through a resistor)
 const int BLUE_PIN = 5;                      // blue leg of the RGB light (through a resistor)
 const int CHANGED_BTN = 7;                   // the Diaper changed button
+const int CANT_BTN = 8;                      // the Can't right now button
+const char* CARE[] = {"Dad", "Mom", "Nan"};  // who gets the alert, in order: Dad is on duty, then Mom, then Nan
+const int CARE_COUNT = 3;                    // how many people are in that list
+const unsigned long PASS_MS = 30000UL;       // no answer for this long = pass to the next person (30 s for my demo; the real Pip waits 2 minutes)
 const int GAS_PIN = A0;                      // the MQ-2 gas sensor's AO wire (only if USE_MQ2 is true)
 const int WET_PIN = A1;                      // the moisture probe board's AO wire (only if USE_MOISTURE is true)
 
@@ -105,6 +109,9 @@ int moist = 0;                               // the newest moisture number (dry 
 bool moistOn = USE_MOISTURE;                 // I can switch the probe on/off with the "m" key without uploading again
 unsigned long wetSince = 0;                  // when the probe first looked wet (it has to stay wet 1 second)
 bool gasOn = false;                          // true while gas is high but it isn't poop yet (blinking red)
+int alertTo = -1;                            // who has the poop alert right now (-1 = nobody, CARE_COUNT = everyone)
+unsigned long alertAt = 0;                   // when that person got it
+unsigned long cantDownAt = 0;                // when the Can't right now button went down (0 = not pressed)
 bool poop = false;                           // true once gas stayed high for 20 seconds (solid red)
 bool wetOn = false;                          // true while it's wet (yellow)
 bool fakeGas = false;                        // true when I typed "g" to pretend there's gas
@@ -203,10 +210,22 @@ void startPoop() {                           // gas stayed high long enough: it'
   gasOn = false;                             // no longer just "gas sensed"
   Serial.print(BABY); Serial.println(" needs a change (poop). Light: solid red");  // tell me
   tellApp("poop");                           // the app sends the full alert to whoever is closest or on duty
+  alertTo = 0; alertAt = millis();           // the alert starts with the person on duty
+  Serial.print("Alert sent to "); Serial.print(CARE[0]); Serial.println(" (on duty). Their phone vibrates");  // tell me
 }                                            // end of startPoop()
+
+void passAlert(const char* why) {            // the person who has the alert can't take it: pass it on
+  if (!poop || alertTo < 0 || alertTo >= CARE_COUNT) return;  // no alert, or everyone already has it
+  Serial.print(CARE[alertTo]); Serial.print(why);  // e.g. "Dad can't right now" or "Dad didn't answer in 30 seconds"
+  alertTo++;                                 // next person in the list
+  alertAt = millis();                        // their clock starts now
+  if (alertTo < CARE_COUNT) { Serial.print(". Passing the alert to "); Serial.println(CARE[alertTo]); }  // e.g. "Passing the alert to Mom"
+  else Serial.println(". Nobody else is free, so the alert goes to EVERYONE");  // last resort
+}                                            // end of passAlert()
 
 void diaperChanged() {                       // someone pressed Diaper changed (Pip never says who)
   poop = false; gasOn = false; wetOn = false; fakeGas = false; fakeWet = false;  // clear everything
+  alertTo = -1;                              // nobody has an alert anymore (Pip never says who changed it)
   rearmUntil = millis() + REARM_MS;          // ignore gas for a few seconds while I move the sanitizer away
   Serial.print("Diaper changed. "); Serial.print(BABY); Serial.println(" is all clean. Light: off");  // tell me
   tellApp("changed");                        // every phone shows "Changed at <time>"
@@ -219,6 +238,7 @@ void readKeys() {                            // checks if I typed a letter in th
     if (k == 'm') { moistOn = !moistOn; Serial.println(moistOn ? "Moisture probe ON" : "Moisture probe OFF"); }  // switch the real probe on or off
     if (k == 'w') { fakeWet = !fakeWet; Serial.println(fakeWet ? "Fake wet ON" : "Fake wet OFF"); }  // pretend wet on or off
     if (k == 'p' && !poop) startPoop();      // jump straight to poop
+    if (k == 'n') passAlert(" can't right now");  // same as pressing Can't right now
     if (k == 'c') diaperChanged();           // same as pressing the button
     if (k == 'b') startPairing();            // show pairing again
   }                                          // end of the letters
@@ -232,6 +252,12 @@ void readButton() {                          // short press = Diaper changed, ho
     btnDownAt = 0;                           // ready for the next press
     if (held >= PAIR_HOLD_MS) startPairing();  // long hold: pairing
     else if (held > 40) diaperChanged();     // short press (longer than a bounce): diaper changed
+  }                                          // end of let go
+  bool cantDown = (digitalRead(CANT_BTN) == LOW);  // is Can't right now being pushed?
+  if (cantDown && cantDownAt == 0) cantDownAt = millis();  // just pressed
+  if (!cantDown && cantDownAt != 0) {        // just let go
+    if (millis() - cantDownAt > 40) passAlert(" can't right now");  // a real press (not a bounce): pass it on
+    cantDownAt = 0;                          // ready for the next press
   }                                          // end of let go
 }                                            // end of readButton()
 
@@ -254,6 +280,7 @@ void setup() {                               // runs once when Pip turns on
   pinMode(GREEN_PIN, OUTPUT);                // the green leg pin sends power out
   pinMode(BLUE_PIN, OUTPUT);                 // the blue leg pin sends power out
   if (PAD_DIRECT) pinMode(WET_PIN, INPUT_PULLUP);  // pad alone: the Nano's built-in resistor holds A1 high until water touches the lines
+  pinMode(CANT_BTN, INPUT_PULLUP);           // the Can't right now button listens too
   pinMode(CHANGED_BTN, INPUT_PULLUP);        // the button pin listens, using the Nano's built-in resistor
   colorCheck();                              // blink red, green, blue twice so I know all three colors work
   setColor(0, 0, 255);                       // blue while I start up
@@ -279,7 +306,8 @@ void loop() {                                // runs over and over
   mqtt.poll();                               // keeps the link to the server alive
   if (USE_WIFI && (WiFi.status() != WL_CONNECTED || !mqtt.connected()) && now - lastTry >= RETRY_MS) connectOnline();  // lost Wi-Fi? try again now and then
   readKeys();                                // letters I typed
-  readButton();                              // the Diaper changed button
+  readButton();                              // the Diaper changed and Can't right now buttons
+  if (poop && alertTo >= 0 && alertTo < CARE_COUNT && now - alertAt >= PASS_MS) passAlert(" didn't answer in 30 seconds");  // nobody answered: pass it on
   readSensor();                              // a new TVOC number, if there is one
 
   // --- pairing and warm-up ---
