@@ -69,6 +69,8 @@ const unsigned long REARM_MS = 15000UL;      // after "Diaper changed", how long
 const unsigned long PAIR_DEMO_MS = 6000UL;   // how long the pairing blink lasts when I press "b" or hold the button (6 seconds)
 const unsigned long PAIRED_SHOW_MS = 3000UL; // how long the light stays solid blue after pairing (3 seconds)
 const unsigned long PAIR_HOLD_MS = 3000UL;   // how long I hold the Diaper changed button to start pairing (3 seconds)
+const int YELLOW_G = 35;                     // how much green goes into my yellow. Still looks green? lower it (25). Looks orange? raise it (50)
+const int CHECK_MS = 300;                    // how long each color shows in the start-up color check
 const bool COMMON_ANODE = false;             // false = long leg goes to GND (most kits). If colors come out backwards, I set this to true and move the long leg to 3.3V
 const char* BABY = "Henry";                  // the baby's name in my scenario
 const char* ON_DUTY = "Dad";                 // who is on duty in this demo
@@ -105,6 +107,15 @@ void setColor(int r, int g, int b) {         // sends one color to my RGB light 
   analogWrite(BLUE_PIN, b);                  // how bright the blue part is
 }                                            // end of setColor()
 
+void colorCheck() {                         // start-up check: blinks red, green, blue twice so I can see every leg works
+  for (int round = 0; round < 2; round++) {  // do the red-green-blue blink two times
+    setColor(255, 0, 0); delay(CHECK_MS);    // red
+    setColor(0, 255, 0); delay(CHECK_MS);    // green (only here, as a test; Pip never uses green as a signal)
+    setColor(0, 0, 255); delay(CHECK_MS);    // blue
+    setColor(0, 0, 0); delay(CHECK_MS / 2);  // short off gap between rounds
+  }                                          // end of the two rounds
+}                                            // end of colorCheck()
+
 void showLight() {                           // picks ONE color from what Pip knows right now (runs every loop so blinking works)
   bool blinkOn = (millis() / 400) % 2;       // flips on and off about every half second
   if (poop) setColor(255, 0, 0);             // poop: solid red, wins over everything
@@ -112,10 +123,10 @@ void showLight() {                           // picks ONE color from what Pip kn
   else if (pairMode == 2) setColor(0, 0, 255);                // just paired: solid blue
   else if (gasOn) {                          // gas sensed, not poop yet: blinking red
     if (blinkOn) setColor(255, 0, 0);        // the "on" half: red
-    else if (wetOn) setColor(255, 110, 0);   // the "off" half shows yellow if it's wet too
+    else if (wetOn) setColor(255, YELLOW_G, 0);   // the "off" half shows yellow if it's wet too
     else setColor(0, 0, 0);                  // otherwise off
   }                                          // end of the gas colors
-  else if (wetOn) setColor(255, 110, 0);     // wet: yellow (lots of red, some green)
+  else if (wetOn) setColor(255, YELLOW_G, 0);     // wet: yellow (lots of red, a little green)
   else setColor(0, 0, 0);                    // clean: off
 }                                            // end of showLight()
 
@@ -179,7 +190,8 @@ void setup() {                               // runs once when Pip turns on
   pinMode(GREEN_PIN, OUTPUT);                // the green leg pin sends power out
   pinMode(BLUE_PIN, OUTPUT);                 // the blue leg pin sends power out
   pinMode(CHANGED_BTN, INPUT_PULLUP);        // the button pin listens, using the Nano's built-in resistor
-  setColor(0, 0, 0);                         // start with the light off
+  colorCheck();                              // blink red, green, blue twice so I know all three colors work
+  setColor(0, 0, 0);                         // then the light goes off
   Serial.begin(9600);                        // talk to the Serial Monitor
   delay(1500);                               // give the Serial Monitor a moment to open
   Wire.begin();                              // start the I2C wires
