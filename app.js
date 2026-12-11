@@ -756,13 +756,14 @@ const W = [
   { coach: '.alert .actions', alert: true, h: 'Try an alert', b: 'When your baby needs a change, whoever is closest gets this. Tap "I\'m on it", or "Can\'t right now" to pass it on.', above: true },
   { part: 'Done', h: "You're all set", b: 'Everyone gets to rest. You can replay this walkthrough any time in Settings.', img: 'hero', alt: 'The Pip cloud on a diaper', cta: 'Go to Home', last: true },
 ];
+const WALK_V = 2; // bump when the walkthrough changes so everyone sees the new one once
 let wi = -1, searchTimer = null, saved = null;
 function startWalk() { wi = 0; saved = JSON.stringify(S); tab = 'home'; sub = null; render(); drawWalk(); }
 function endWalk() {
   const done = true;
   $('#walk').classList.add('hidden'); $('#walk').classList.remove('coach'); wi = -1;
   if (saved) { const keepWalk = JSON.parse(saved); S = keepWalk; }
-  S.walkDone = done; S.alert = null; alertHidden = false; save(); render();
+  S.walkDone = done; S.walkV = WALK_V; S.alert = null; alertHidden = false; save(); render();
 }
 function drawWalk() {
   const s = W[wi], el = $('#walk'), n = W.length;
@@ -850,7 +851,7 @@ document.addEventListener('click', e => {
     night: () => { S.night = a.dataset.n; save(); render(); },
     daycare: () => { S.daycare = !S.daycare; save(); render(); toast(S.daycare ? 'Pretend daycare connected. Teachers would see Henry on their room tablet.' : 'Daycare disconnected.'); },
     walk: () => startWalk(),
-    reset: () => { if (confirmReset()) { S = sampleState(); S.walkDone = true; save(); sub = null; tab = 'home'; render(); toast('Sample data reset.'); } },
+    reset: () => { if (confirmReset()) { S = sampleState(); S.walkDone = true; S.walkV = WALK_V; save(); sub = null; tab = 'home'; render(); toast('Sample data reset.'); } },
     sim: () => sim(a.dataset.k),
     wifi: () => (S.wifi ? wifiOff() : wifiOn()),
     usb: () => usbConnect(),
@@ -888,4 +889,5 @@ setInterval(() => { if (!drag && $('#sheet').classList.contains('hidden') && wi 
 /* ---------- Start ---------- */
 load(); save(); render();
 if (S.wifi) wifiOn();
-if (!S.walkDone) startWalk();
+// First open (or a new walkthrough version, or ?walk in the link) starts the step-through
+if (!S.walkDone || S.walkV !== WALK_V || /[?&]walk\b/.test(location.search)) startWalk();
